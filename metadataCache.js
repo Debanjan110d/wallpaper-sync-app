@@ -121,9 +121,9 @@ async function syncMetadataWithServer(apiUrl, syncToken, onProgress) {
   const data = loadLocalMetadata();
 
   try {
-    // 1. Fast Connectivity Probe (short timeout so app never blocks or hangs)
+    // 1. Fast Connectivity Probe (resilient 8s timeout with offline fallback)
     reportProgress("Checking server connection...", 10);
-    await axios.get(`${cleanUrl}/api/collections`, { headers, timeout: 3500 });
+    await axios.get(`${cleanUrl}/api/collections`, { headers, timeout: 8000 });
   } catch (err) {
     reportProgress("Server offline - using cached metadata", 100);
     console.log(`[MetadataCache] Server unreachable (${err.code || err.message}) - working offline with cached collections.`);
@@ -131,59 +131,65 @@ async function syncMetadataWithServer(apiUrl, syncToken, onProgress) {
   }
 
   try {
-    // 2. Pull server metadata with strict timeouts to prevent hangs or unhandled ECONNRESET
+    // 2. Pull server metadata using Promise.allSettled and resilient 30s timeouts matching downloader
     reportProgress("Fetching latest library data...", 50);
     const wpsHeaders = { ...headers };
-    if (data.etag) {
+    const hasLocalWpData = data.wallpaper_metadata && Object.keys(data.wallpaper_metadata).length > 0;
+    if (data.etag && hasLocalWpData) {
       wpsHeaders["if-none-match"] = data.etag;
     }
 
-    const [srvColsRes, srvTagsRes, srvWpsRes] = await Promise.all([
-      axios.get(`${cleanUrl}/api/collections`, { headers, timeout: 5000 }),
-      axios.get(`${cleanUrl}/api/tags`, { headers, timeout: 5000 }),
+    const [srvColsResult, srvTagsResult, srvWpsResult] = await Promise.allSettled([
+      axios.get(`${cleanUrl}/api/collections`, { headers, timeout: 15000 }),
+      axios.get(`${cleanUrl}/api/tags`, { headers, timeout: 15000 }),
       axios.get(`${cleanUrl}/api/wallpapers`, { 
         headers: wpsHeaders,
-        timeout: 6000,
+        timeout: 30000,
         validateStatus: (status) => status === 200 || status === 304
       }),
     ]);
 
-    // Update local collections & tags if server returned valid arrays
-    if (Array.isArray(srvColsRes.data?.collections)) {
-      data.collections = srvColsRes.data.collections;
+    // Update local collections if server returned valid array
+    if (srvColsResult.status === "fulfilled" && Array.isArray(srvColsResult.value?.data?.collections)) {
+      data.collections = srvColsResult.value.data.collections;
     }
-    if (Array.isArray(srvTagsRes.data?.tags)) {
-      data.tags = srvTagsRes.data.tags;
+    // Update local tags if server returned valid array
+    if (srvTagsResult.status === "fulfilled" && Array.isArray(srvTagsResult.value?.data?.tags)) {
+      data.tags = srvTagsResult.value.data.tags;
     }
     data.categories = [];
 
-    if (srvWpsRes.status === 200 && Array.isArray(srvWpsRes.data?.wallpapers)) {
-      // Intelligently merge server wallpaper metadata without wiping local orientations
-      if (!data.wallpaper_metadata) data.wallpaper_metadata = {};
-      const serverWallpapers = srvWpsRes.data.wallpapers || [];
-      for (const sw of serverWallpapers) {
-        if (sw.hash) {
-          const existing = data.wallpaper_metadata[sw.hash] || {};
-          data.wallpaper_metadata[sw.hash] = {
-            ...existing,
-            file_name: sw.file_name || existing.file_name || null,
-            created_at: sw.created_at || existing.created_at || null,
-            collection_id: sw.collection_id ? Number(sw.collection_id) : existing.collection_id,
-            collection_ids: Array.isArray(sw.collections)
-              ? sw.collections.map((c) => Number(c.id))
-              : (sw.collection_id ? [Number(sw.collection_id)] : (existing.collection_ids || [])),
-            tags: Array.isArray(sw.tags) ? sw.tags.map((t) => Number(t.id)) : (existing.tags || []),
-            title: sw.title || existing.title || null,
-            description: sw.description || existing.description || null,
-            orientation: existing.orientation || sw.orientation || null,
-            quality: sw.quality || existing.quality || null,
-          };
+    if (srvWpsResult.status === "fulfilled") {
+      const srvWpsRes = srvWpsResult.value;
+      if (srvWpsRes.status === 200 && Array.isArray(srvWpsRes.data?.wallpapers)) {
+        if (!data.wallpaper_metadata) data.wallpaper_metadata = {};
+        const serverWallpapers = srvWpsRes.data.wallpapers || [];
+        for (const sw of serverWallpapers) {
+          if (sw.hash) {
+            const existing = data.wallpaper_metadata[sw.hash] || {};
+            data.wallpaper_metadata[sw.hash] = {
+              ...existing,
+              file_name: sw.file_name || existing.file_name || null,
+              created_at: sw.created_at || existing.created_at || null,
+              collection_id: sw.collection_id ? Number(sw.collection_id) : existing.collection_id,
+              collection_ids: Array.isArray(sw.collections)
+                ? sw.collections.map((c) => Number(c.id))
+                : (sw.collection_id ? [Number(sw.collection_id)] : (existing.collection_ids || [])),
+              tags: Array.isArray(sw.tags) ? sw.tags.map((t) => Number(t.id)) : (existing.tags || []),
+              title: sw.title || existing.title || null,
+              description: sw.description || existing.description || null,
+              orientation: existing.orientation || sw.orientation || null,
+              quality: sw.quality || existing.quality || null,
+            };
+          }
         }
+        data.etag = srvWpsRes.headers["etag"] || srvWpsRes.headers["ETag"] || "";
+        console.log("Database metadata updated to version:", data.etag);
+      } else if (srvWpsRes.status === 304) {
+        console.log("Database metadata unchanged (304 Not Modified), using cached metadata.");
       }
-      data.etag = srvWpsRes.headers["etag"] || srvWpsRes.headers["ETag"] || "";
-      console.log("Database metadata updated to version:", data.etag);
     } else {
-      console.log("Database metadata unchanged (304 Not Modified), using cached metadata.");
+      console.warn("[MetadataCache] Wallpaper metadata query notice:", srvWpsResult.reason?.message);
     }
 
     // Reset local sync queue structure so we don't carry any stale state

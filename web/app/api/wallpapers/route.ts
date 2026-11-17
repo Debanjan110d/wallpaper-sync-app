@@ -233,13 +233,13 @@ export async function GET(request: Request) {
 
     const totalCount = filteredRows.length;
 
-    // ETag caching check
+    // ETag caching check with comprehensive property tracking
     const maxCreatedAt = filteredRows.length > 0 ? filteredRows[0].created_at : "empty";
     
     const editTracker = filteredRows
       .map(
         (r) =>
-          `${r.id}-${r.title || ""}-${(r.wallpaper_tags || []).map((wt: any) => wt.tag_id).sort().join(",")}-${(r.wallpaper_collections || []).map((wc: any) => wc.collection_id).sort().join(",")}`
+          `${r.id}-${r.title || ""}-${r.description || ""}-${r.orientation || ""}-${r.quality || ""}-${(r.wallpaper_tags || []).map((wt: any) => wt.tag_id).sort().join(",")}-${(r.wallpaper_collections || []).map((wc: any) => wc.collection_id).sort().join(",")}`
       )
       .join("|");
     
@@ -250,13 +250,16 @@ export async function GET(request: Request) {
     }
 
     const etag = `W/"${maxCreatedAt}-${totalCount}-${hashVal}-${cursor || "none"}"`;
+    const cacheControl = isAdminSession
+      ? "no-cache"
+      : "public, s-maxage=60, stale-while-revalidate=600";
 
     const ifNoneMatch = request.headers.get("if-none-match");
     if (ifNoneMatch === etag) {
       return new Response(null, {
         status: 304,
         headers: {
-          "Cache-Control": "no-cache",
+          "Cache-Control": cacheControl,
           "ETag": etag,
           "Vary": "Cookie, x-sync-token",
         },
@@ -280,26 +283,16 @@ export async function GET(request: Request) {
       paginatedRows = paginatedRows.slice(0, limit);
     }
 
-    const wallpapers = await Promise.all(
-      paginatedRows
+    const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
+    const cleanCdn = cdnUrl ? cdnUrl.replace(/\/+$/, "") : null;
+
+    let wallpapers: any[];
+    if (cleanCdn) {
+      // Direct high-speed synchronous transform for Edge deployment
+      wallpapers = paginatedRows
         .filter((row) => !!row.storage_path)
-        .map(async (row) => {
+        .map((row) => {
           const storagePath = String(row.storage_path);
-          const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
-
-          let url: string | null = null;
-
-          if (cdnUrl) {
-            const cleanCdn = cdnUrl.replace(/\/+$/, "");
-            url = `${cleanCdn}/${storagePath}`;
-          } else {
-            // Fallback to generating standard signed URLs
-            const { data: urlData, error: urlError } = await supabase.storage
-              .from("wallpapers")
-              .createSignedUrl(storagePath, 60 * 60);
-            url = urlError ? null : (urlData?.signedUrl || null);
-          }
-
           const wc = Array.isArray(row.wallpaper_collections) && row.wallpaper_collections.length > 0
             ? row.wallpaper_collections[0]
             : null;
@@ -313,19 +306,18 @@ export async function GET(request: Request) {
 
           const tags = Array.isArray(row.wallpaper_tags)
             ? row.wallpaper_tags
-                .map((wt) => wt.tags)
+                .map((wt: any) => wt.tags)
                 .filter((t): t is { id: number; name: string } => !!t)
             : [];
 
           const multiCollections = Array.isArray(row.wallpaper_collections)
             ? row.wallpaper_collections
-                .map((wc) => wc.collections)
+                .map((wc: any) => wc.collections)
                 .filter((c): c is { id: number; name: string } => !!c)
             : [];
 
-          // Version hash based on created_at to break caches when item updates
           const version = row.created_at ? new Date(row.created_at).getTime() : 0;
-          const urlWithVersion = url ? `${url}?v=${version}` : null;
+          const urlWithVersion = `${cleanCdn}/${storagePath}?v=${version}`;
 
           return {
             id: row.id,
@@ -345,8 +337,66 @@ export async function GET(request: Request) {
             name: storagePath.split("/").pop() || storagePath,
             url: urlWithVersion,
           };
-        })
-    );
+        });
+    } else {
+      // Async fallback when signed URLs are required
+      wallpapers = await Promise.all(
+        paginatedRows
+          .filter((row) => !!row.storage_path)
+          .map(async (row) => {
+            const storagePath = String(row.storage_path);
+            const { data: urlData, error: urlError } = await supabase.storage
+              .from("wallpapers")
+              .createSignedUrl(storagePath, 60 * 60);
+            const url = urlError ? null : (urlData?.signedUrl || null);
+
+            const wc = Array.isArray(row.wallpaper_collections) && row.wallpaper_collections.length > 0
+              ? row.wallpaper_collections[0]
+              : null;
+
+            const collectionDetails = wc && wc.collections
+              ? {
+                  id: wc.collections.id,
+                  name: wc.collections.name,
+                }
+              : null;
+
+            const tags = Array.isArray(row.wallpaper_tags)
+              ? row.wallpaper_tags
+                  .map((wt: any) => wt.tags)
+                  .filter((t): t is { id: number; name: string } => !!t)
+              : [];
+
+            const multiCollections = Array.isArray(row.wallpaper_collections)
+              ? row.wallpaper_collections
+                  .map((wc: any) => wc.collections)
+                  .filter((c): c is { id: number; name: string } => !!c)
+              : [];
+
+            const version = row.created_at ? new Date(row.created_at).getTime() : 0;
+            const urlWithVersion = url ? `${url}?v=${version}` : null;
+
+            return {
+              id: row.id,
+              file_name: row.file_name,
+              storage_path: storagePath,
+              hash: row.hash,
+              collection: wc?.collections?.name || null,
+              created_at: row.created_at,
+              collection_id: wc?.collections?.id || null,
+              collection_details: collectionDetails,
+              tags,
+              collections: multiCollections,
+              title: row.title || null,
+              description: row.description || null,
+              orientation: row.orientation || null,
+              quality: row.quality || null,
+              name: storagePath.split("/").pop() || storagePath,
+              url: urlWithVersion,
+            };
+          })
+      );
+    }
 
     const finalMaxCreatedAt = filteredRows.length > 0 ? filteredRows[0].created_at : null;
 
@@ -361,7 +411,7 @@ export async function GET(request: Request) {
       },
       {
         headers: {
-          "Cache-Control": "no-cache",
+          "Cache-Control": cacheControl,
           "ETag": etag,
           "Vary": "Cookie, x-sync-token",
         },

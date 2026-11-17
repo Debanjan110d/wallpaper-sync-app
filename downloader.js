@@ -262,7 +262,7 @@ async function syncWallpapers(config, onProgress) {
       finalError = `Failed to download ${downloadErrors.length} file(s): ${downloadErrors.join("; ")}`;
     }
 
-    return { latestFile, downloadCount, serverFiles, maxCreatedAt: safeMaxCreatedAt, missingServerFiles, error: finalError };
+    return { latestFile, downloadCount, serverFiles, serverWallpapers: wallpapers, maxCreatedAt: safeMaxCreatedAt, missingServerFiles, error: finalError };
   } catch (error) {
     const status = error?.response?.status;
     const statusText = error?.response?.statusText;

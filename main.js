@@ -1502,6 +1502,7 @@ async function runFullLibrarySync(promptUser = false, notifyOnError = false) {
       latestFile,
       downloadCount,
       serverFiles,
+      serverWallpapers,
       maxCreatedAt,
       missingServerFiles,
       error
@@ -1513,6 +1514,38 @@ async function runFullLibrarySync(promptUser = false, notifyOnError = false) {
         }
       }
     );
+
+    // Auto-heal local metadata from downloader payload if any records were missing
+    if (Array.isArray(serverWallpapers) && serverWallpapers.length > 0) {
+      try {
+        const localMeta = loadLocalMetadata();
+        if (!localMeta.wallpaper_metadata) localMeta.wallpaper_metadata = {};
+        let updatedLocalMeta = false;
+        for (const sw of serverWallpapers) {
+          if (sw.hash && !localMeta.wallpaper_metadata[sw.hash]) {
+            localMeta.wallpaper_metadata[sw.hash] = {
+              file_name: sw.file_name || null,
+              created_at: sw.created_at || null,
+              collection_id: sw.collection_id ? Number(sw.collection_id) : null,
+              collection_ids: Array.isArray(sw.collections)
+                ? sw.collections.map((c) => Number(c.id))
+                : (sw.collection_id ? [Number(sw.collection_id)] : []),
+              tags: Array.isArray(sw.tags) ? sw.tags.map((t) => Number(t.id)) : [],
+              title: sw.title || null,
+              description: sw.description || null,
+              orientation: sw.orientation || null,
+              quality: sw.quality || null,
+            };
+            updatedLocalMeta = true;
+          }
+        }
+        if (updatedLocalMeta) {
+          saveLocalMetadata(localMeta);
+        }
+      } catch (healErr) {
+        console.warn("[main] Notice during metadata auto-heal:", healErr.message);
+      }
+    }
 
     if (Array.isArray(missingServerFiles) && missingServerFiles.length > 0) {
       if (!settings.ignoredServerFiles) settings.ignoredServerFiles = [];
