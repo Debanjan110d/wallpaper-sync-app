@@ -1,445 +1,169 @@
-import Link from "next/link";
-import Image from "next/image";
-import { ArrowLeft, BookOpen, Sparkles, Shield, Keyboard, AlertTriangle, RefreshCw, Terminal, CheckCircle2 } from "lucide-react";
+import Header from "../_components/Header";
+import FooterSection from "../_components/FooterSection";
+import { Shield, Keyboard, RefreshCw, Monitor, Download, Sliders } from "lucide-react";
+
+const SHORTCUTS = [
+  { key: "Ctrl + K", desc: "Instant search & tag filter" },
+  { key: "Alt + S / Space", desc: "Play or pause slideshow" },
+  { key: "Alt + N / Right", desc: "Skip to next local wallpaper" },
+  { key: "Alt + R", desc: "Apply random offline wallpaper" },
+  { key: "Alt + F", desc: "Toggle favorite on active wallpaper" },
+  { key: "Ctrl + B", desc: "Collapse left navigation sidebar" },
+  { key: "Ctrl + Shift + B", desc: "Collapse right control studio" },
+  { key: "? or F1", desc: "Open keyboard shortcuts reference" },
+];
 
 export default function DocsPage() {
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: "linear-gradient(180deg, #05060a 0%, #07080c 50%, #060712 100%)",
-        color: "#e9eefc",
-        fontFamily: "var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif",
-      }}
-    >
-      {/* Header */}
-      <header
-        style={{
-          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-          padding: "1rem 0",
-          background: "rgba(5, 6, 10, 0.85)",
-          backdropFilter: "blur(12px)",
-          position: "sticky",
-          top: 0,
-          zIndex: 50,
-        }}
-      >
-        <div
-          style={{
-            maxWidth: "1000px",
-            margin: "0 auto",
-            padding: "0 1.5rem",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <Link
-            href="/"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              textDecoration: "none",
-              color: "inherit",
-            }}
-          >
-            <Image src="/logo.png" alt="Wallpaper Sync" width={34} height={34} />
-            <span style={{ fontWeight: 800, fontSize: "1.1rem" }}>Wallpaper Sync</span>
-            <span
+    <>
+      <Header />
+      <main className="section">
+        <div className="container" style={{ maxWidth: "880px" }}>
+          <div style={{ marginBottom: "40px" }}>
+            <span className="eyebrow">Documentation · v6.0.0</span>
+            <h1
               style={{
-                fontSize: "0.74rem",
+                fontSize: "clamp(1.9rem, 3.6vw, 2.7rem)",
                 fontWeight: 700,
-                color: "#60a5fa",
-                background: "rgba(59, 130, 246, 0.15)",
-                padding: "2px 8px",
-                borderRadius: "6px",
-                border: "1px solid rgba(59, 130, 246, 0.3)",
+                letterSpacing: "-0.03em",
+                lineHeight: 1.12,
+                margin: "0 0 12px",
               }}
             >
-              Docs & Guide
-            </span>
-          </Link>
-          <nav style={{ display: "flex", alignItems: "center", gap: "1.5rem", fontSize: "0.9rem" }}>
-            <Link
-              href="/"
-              style={{
-                color: "rgba(233, 238, 252, 0.75)",
-                textDecoration: "none",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-              }}
-            >
-              <ArrowLeft size={14} /> Back to Home
-            </Link>
-            <Link href="/reviews" style={{ color: "rgba(233, 238, 252, 0.75)", textDecoration: "none" }}>
-              Reviews
-            </Link>
-            <a
-              href="https://github.com/Debanjan110d/wallpaper-sync-app"
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: "rgba(233, 238, 252, 0.75)", textDecoration: "none" }}
-            >
-              GitHub
-            </a>
-          </nav>
-        </div>
-      </header>
-
-      {/* Main Container */}
-      <main style={{ maxWidth: "860px", margin: "0 auto", padding: "4rem 1.5rem" }}>
-        {/* Intro Banner */}
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            background: "rgba(59, 130, 246, 0.12)",
-            border: "1px solid rgba(59, 130, 246, 0.3)",
-            color: "#60a5fa",
-            padding: "4px 14px",
-            borderRadius: "100px",
-            fontSize: "0.82rem",
-            fontWeight: 700,
-            textTransform: "uppercase",
-            marginBottom: "1rem",
-          }}
-        >
-          <BookOpen size={14} /> The Friendly Guide to Wallpaper Sync
-        </div>
-
-        <h1
-          style={{
-            fontSize: "3rem",
-            fontWeight: 900,
-            marginBottom: "0.8rem",
-            letterSpacing: "-0.5px",
-            lineHeight: 1.15,
-          }}
-        >
-          Everything You Need to Know
-        </h1>
-        <p style={{ color: "rgba(233, 238, 252, 0.7)", fontSize: "1.15rem", marginBottom: "3rem", lineHeight: 1.6 }}>
-          We built Wallpaper Sync because we wanted clean, gorgeous 4K wallpapers on our Windows desktops without giving up 800MB of RAM, sitting through ads, or setting up yet another account. Here&apos;s a quick, human walkthrough of how it all works.
-        </p>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: "2.5rem" }}>
-          {/* Section 1: Quickstart */}
-          <section
-            style={{
-              background: "rgba(15, 23, 42, 0.55)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              borderRadius: "20px",
-              padding: "2.2rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "1rem" }}>
-              <div
-                style={{
-                  width: "36px",
-                  height: "36px",
-                  borderRadius: "10px",
-                  background: "rgba(99, 102, 241, 0.2)",
-                  color: "#818cf8",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 800,
-                }}
-              >
-                1
-              </div>
-              <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "#fff", margin: 0 }}>
-                Getting Started in 30 Seconds
-              </h2>
-            </div>
-            <p style={{ lineHeight: 1.7, color: "rgba(233, 238, 252, 0.8)", marginBottom: "1rem" }}>
-              Download the Windows installer from our homepage and run it. Wallpaper Sync sits quietly in your system tray on the bottom right of your Windows taskbar.
+              Architecture, Controls &amp; User Guide
+            </h1>
+            <p className="sectionSub">
+              How Wallpaper Sync handles first-launch starter packs, selective downloads, multi-monitor Windows COM rendering, and in-app updates.
             </p>
-            <ul style={{ paddingLeft: "1.3rem", lineHeight: 1.8, color: "rgba(233, 238, 252, 0.8)" }}>
-              <li>
-                <strong>Single Click on Tray:</strong> Cycles instantly to a fresh random 4K wallpaper.
-              </li>
-              <li>
-                <strong>Double Click on Tray:</strong> Opens the full 3-column Control Studio dashboard where you can browse collections, configure slideshows, or tweak settings.
-              </li>
-              <li>
-                <strong>Theme Switcher:</strong> Toggle between deep Velvet Dark Mode and warm Sunset Light Mode using the Sun/Moon button on top.
-              </li>
-            </ul>
-          </section>
+          </div>
 
-          {/* Section 2: Slideshow & Known Quirk Workaround */}
-          <section
-            style={{
-              background: "linear-gradient(135deg, rgba(232, 155, 91, 0.1) 0%, rgba(97, 45, 83, 0.15) 100%)",
-              border: "1px solid rgba(232, 155, 91, 0.35)",
-              borderRadius: "20px",
-              padding: "2.2rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "1rem" }}>
-              <div
-                style={{
-                  width: "36px",
-                  height: "36px",
-                  borderRadius: "10px",
-                  background: "rgba(232, 155, 91, 0.25)",
-                  color: "#E89B5B",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 800,
-                }}
-              >
-                2
+          <div style={{ display: "grid", gap: "20px" }}>
+            <section className="releaseCard">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
+                <Download size={18} color="#E89B5B" />
+                <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 650 }}>
+                  First-Launch Starter Pack &amp; Selective Library Sync
+                </h2>
               </div>
-              <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "#fff", margin: 0 }}>
-                Precision Slideshow & Interval Setting
-              </h2>
-            </div>
-            <p style={{ lineHeight: 1.7, color: "rgba(233, 238, 252, 0.85)", marginBottom: "1rem" }}>
-              In the right Control Studio, toggle the <strong>Slideshow switch</strong> to rotate wallpapers automatically. You can target <em>All Wallpapers</em>, your starred <em>Favorites</em>, or specific collections like <em>Anime Art</em> or <em>Calm</em>.
-            </p>
-
-            <div
-              style={{
-                background: "rgba(10, 14, 26, 0.75)",
-                border: "1px dashed rgba(232, 155, 91, 0.5)",
-                borderRadius: "12px",
-                padding: "16px",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#4ade80", fontWeight: 700, fontSize: "0.95rem", marginBottom: "6px" }}>
-                <AlertTriangle size={16} /> v6.0.0 Architecture Note: Selective Downloads &amp; Multi-Monitor Fit
-              </div>
-              <p style={{ margin: 0, fontSize: "0.9rem", lineHeight: 1.6, color: "rgba(233, 238, 252, 0.85)" }}>
-                <strong>Bandwidth-friendly by design:</strong> Fresh installs download only a personalized ~50–80 starter pack matching the categories you pick on first launch. Browse all cloud thumbnails without downloading 4K originals upfront, and click Download anytime in the gallery, collections, or details drawer.
-                <br /><br />
-                <strong>Multi-monitor orientation:</strong> Select target displays, scaling fit modes, and non-destructive <code>0°/90°/180°/270°</code> monitor renders inside the details drawer without modifying original files.
+              <p style={{ margin: "0 0 12px", color: "var(--muted)", lineHeight: 1.6 }}>
+                On initial launch, Wallpaper Sync lets you select visual styles (such as Anime, Minimal, Nature, Space, or Cyberpunk) or skip directly to a universal starter pack. Instead of downloading hundreds of full-resolution files upfront, the starter pack queues ~50–80 curated images using the shared Rust download manager.
               </p>
-            </div>
-          </section>
+              <ul style={{ margin: 0, paddingLeft: "20px", color: "var(--muted)", lineHeight: 1.7, fontSize: "0.92rem" }}>
+                <li>Browse all 750+ cataloged wallpapers via lightweight thumbnails without downloading 4K originals first.</li>
+                <li>Queue single images, selected batches, collections, or categories on demand with pause, resume, cancel, and exponential backoff retry.</li>
+                <li>Downloaded files are written atomically after SHA-256 checksum validation so local storage never holds partial images.</li>
+              </ul>
+            </section>
 
-          {/* Section 3: Keyboard Shortcuts Cheatsheet */}
-          <section
-            style={{
-              background: "rgba(15, 23, 42, 0.55)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              borderRadius: "20px",
-              padding: "2.2rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "1rem" }}>
+            <section className="releaseCard">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
+                <Monitor size={18} color="#E89B5B" />
+                <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 650 }}>
+                  Per-Monitor Targeting &amp; Non-Destructive Orientation
+                </h2>
+              </div>
+              <p style={{ margin: "0 0 12px", color: "var(--muted)", lineHeight: 1.6 }}>
+                Desktop gallery cards always stay landscape 16:9. When targeting a specific display via Windows{" "}
+                <code>IDesktopWallpaper</code> COM, you can assign scaling modes (Fill, Fit, Span, Center, Tile) and independent display transforms (<code>0° / 90° / 180° / 270°</code>) for vertical or rotated secondary screens.
+              </p>
+              <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.92rem", lineHeight: 1.6 }}>
+                Monitor-adapted images are rendered into a derived local cache folder so your original downloaded 4K library files are never modified.
+              </p>
+            </section>
+
+            <section className="releaseCard">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
+                <Sliders size={18} color="#E89B5B" />
+                <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 650 }}>
+                  Tray Lifecycle, Slideshow &amp; Recovery Watchdog
+                </h2>
+              </div>
+              <p style={{ margin: "0 0 12px", color: "var(--muted)", lineHeight: 1.6 }}>
+                Wallpaper Sync runs in the Windows system tray and reads/writes metadata locally for instant search, collection counts, and zero-network slideshow skipping.
+              </p>
+              <ul style={{ margin: 0, paddingLeft: "20px", color: "var(--muted)", lineHeight: 1.7, fontSize: "0.92rem" }}>
+                <li><strong>Single-click tray icon:</strong> Cycles immediately to a random offline wallpaper.</li>
+                <li><strong>Double-click tray icon:</strong> Restores the full Studio window.</li>
+                <li><strong>Recovery Watchdog:</strong> Periodically verifies active wallpaper state and restores it automatically after Windows lock/sleep resets.</li>
+              </ul>
+            </section>
+
+            <section className="releaseCard">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
+                <Keyboard size={18} color="#E89B5B" />
+                <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 650 }}>
+                  Keyboard Shortcuts
+                </h2>
+              </div>
               <div
                 style={{
-                  width: "36px",
-                  height: "36px",
-                  borderRadius: "10px",
-                  background: "rgba(236, 72, 153, 0.2)",
-                  color: "#f472b6",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 800,
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                  gap: "10px",
                 }}
               >
-                3
-              </div>
-              <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "#fff", margin: 0 }}>
-                Desktop Keyboard Shortcuts
-              </h2>
-            </div>
-            <p style={{ lineHeight: 1.7, color: "rgba(233, 238, 252, 0.8)", marginBottom: "1.2rem" }}>
-              Wallpaper Sync is built for keyboard lovers. Control your background without ever touching a mouse:
-            </p>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-                gap: "12px",
-              }}
-            >
-              {[
-                { key: "Ctrl + K", desc: "Instant Search & Tag Filter" },
-                { key: "Alt + S / Space", desc: "Play or Pause Slideshow" },
-                { key: "Alt + N / →", desc: "Skip to Next Wallpaper" },
-                { key: "Alt + R", desc: "Apply a Random Wallpaper" },
-                { key: "Alt + F", desc: "Star / Favorite Active Wallpaper" },
-                { key: "Ctrl + B", desc: "Toggle Left Navigation Sidebar" },
-                { key: "Ctrl + Shift + B", desc: "Toggle Right Control Studio" },
-                { key: "? or F1", desc: "Open Shortcuts Help Modal" },
-              ].map((sc) => (
-                <div
-                  key={sc.key}
-                  style={{
-                    background: "rgba(255, 255, 255, 0.03)",
-                    border: "1px solid rgba(255, 255, 255, 0.08)",
-                    borderRadius: "10px",
-                    padding: "10px 14px",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <span style={{ fontSize: "0.86rem", color: "rgba(233, 238, 252, 0.8)" }}>{sc.desc}</span>
-                  <code
+                {SHORTCUTS.map((sc) => (
+                  <div
+                    key={sc.key}
                     style={{
-                      background: "rgba(255, 255, 255, 0.1)",
-                      border: "1px solid rgba(255, 255, 255, 0.2)",
-                      borderRadius: "6px",
-                      padding: "2px 8px",
-                      fontSize: "0.78rem",
-                      fontWeight: 700,
-                      color: "#fff",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                      padding: "10px 12px",
+                      borderRadius: "var(--radius-md)",
+                      border: "1px solid var(--border)",
+                      background: "rgba(255, 255, 255, 0.02)",
                     }}
                   >
-                    {sc.key}
-                  </code>
-                </div>
-              ))}
-            </div>
-          </section>
+                    <span style={{ fontSize: "0.86rem", color: "var(--muted)" }}>{sc.desc}</span>
+                    <code
+                      style={{
+                        fontSize: "0.74rem",
+                        fontWeight: 600,
+                        padding: "3px 7px",
+                        borderRadius: "5px",
+                        border: "1px solid var(--border-strong)",
+                        background: "rgba(255, 255, 255, 0.05)",
+                        color: "var(--fg)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {sc.key}
+                    </code>
+                  </div>
+                ))}
+              </div>
+            </section>
 
-          {/* Section 4: Self-Healing Watchdog */}
-          <section
-            style={{
-              background: "rgba(15, 23, 42, 0.55)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              borderRadius: "20px",
-              padding: "2.2rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "1rem" }}>
-              <div
-                style={{
-                  width: "36px",
-                  height: "36px",
-                  borderRadius: "10px",
-                  background: "rgba(34, 197, 94, 0.2)",
-                  color: "#4ade80",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 800,
-                }}
-              >
-                4
+            <section className="releaseCard">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
+                <RefreshCw size={18} color="#E89B5B" />
+                <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 650 }}>
+                  In-App Updater &amp; Notification Center
+                </h2>
               </div>
-              <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "#fff", margin: 0 }}>
-                Why Windows Resets Wallpapers (And the Watchdog Fix)
-              </h2>
-            </div>
-            <p style={{ lineHeight: 1.7, color: "rgba(233, 238, 252, 0.8)", marginBottom: "1rem" }}>
-              Have you ever locked your computer or woke it from sleep only to find your wallpaper was replaced by Windows default black or blue? That happens because Windows processes periodically reset the wallpaper registry key.
-            </p>
-            <p style={{ lineHeight: 1.7, color: "rgba(233, 238, 252, 0.8)" }}>
-              Our <strong>Recovery Watchdog</strong> checks the active wallpaper hash every 3 seconds at a microscopic CPU footprint (less than 0.1%). If a mismatch is detected, it quietly reapplies your chosen wallpaper in ~280ms without interrupting your work.
-            </p>
-          </section>
+              <p style={{ margin: 0, color: "var(--muted)", lineHeight: 1.6 }}>
+                When a new GitHub release ships, an update prompt lets you inspect changelog notes, download and launch the verified installer, ignore that version, or check manually anytime under <strong>Settings -&gt; Updates</strong>. New wallpaper drops surface cleanly inside the notification drawer and Windows desktop toasts without duplicating already-seen alerts.
+              </p>
+            </section>
 
-          {/* Section 5: Curated Starter Pack & Multi-Monitor Engine */}
-          <section
-            style={{
-              background: "rgba(15, 23, 42, 0.55)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              borderRadius: "20px",
-              padding: "2.2rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "1rem" }}>
-              <div
-                style={{
-                  width: "36px",
-                  height: "36px",
-                  borderRadius: "10px",
-                  background: "rgba(168, 85, 247, 0.2)",
-                  color: "#c084fc",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 800,
-                }}
-              >
-                5
+            <section className="releaseCard">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
+                <Shield size={18} color="#E89B5B" />
+                <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 650 }}>
+                  Privacy, Bandwidth Control &amp; Local Paths
+                </h2>
               </div>
-              <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "#fff", margin: 0 }}>
-                Curated Categorization, Offline Queue &amp; Native Rust Core
-              </h2>
-            </div>
-            <p style={{ lineHeight: 1.7, color: "rgba(233, 238, 252, 0.8)" }}>
-              Every wallpaper uses structured curated categories, collections, tags, and local SHA-256 verification. Combined with our centralized Rust download queue (pause, resume, cancel, retry) and WebView2 + Windows COM integration, browsing, searching, and switching stays instant even completely offline.
-            </p>
-          </section>
-
-          {/* Section 6: Privacy, Bandwidth & Anonymous Diagnostics */}
-          <section
-            style={{
-              background: "rgba(15, 23, 42, 0.55)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              borderRadius: "20px",
-              padding: "2.2rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "1rem" }}>
-              <div
-                style={{
-                  width: "36px",
-                  height: "36px",
-                  borderRadius: "10px",
-                  background: "rgba(59, 130, 246, 0.2)",
-                  color: "#60a5fa",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: 800,
-                }}
-              >
-                6
-              </div>
-              <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "#fff", margin: 0 }}>
-                Privacy, Bandwidth Control &amp; Anonymous Diagnostics
-              </h2>
-            </div>
-            <p style={{ lineHeight: 1.7, color: "rgba(233, 238, 252, 0.8)", marginBottom: "1rem" }}>
-              Wallpaper Sync is designed with deep respect for your machine&apos;s resources, network bandwidth, and privacy.
-            </p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "1.2rem", marginTop: "1.2rem" }}>
-              <div style={{ background: "rgba(0,0,0,0.3)", padding: "1.2rem", borderRadius: "14px", border: "1px solid rgba(255,255,255,0.06)" }}>
-                <h3 style={{ fontSize: "1.05rem", color: "#f8fafc", margin: "0 0 0.5rem 0" }}>⚡ Bandwidth Control (Auto vs Manual)</h3>
-                <p style={{ fontSize: "0.85rem", color: "rgba(233, 238, 252, 0.7)", lineHeight: 1.6, margin: 0 }}>
-                  Downloading 4K wallpapers can consume metered bandwidth. In <strong>Settings &amp; Cloud Sync</strong>, you can toggle <em>Auto-Sync</em> off anytime. The app will only check lightweight metadata and let you click <strong>Sync Now</strong> whenever you want full control.
-                </p>
-              </div>
-              <div style={{ background: "rgba(0,0,0,0.3)", padding: "1.2rem", borderRadius: "14px", border: "1px solid rgba(255,255,255,0.06)" }}>
-                <h3 style={{ fontSize: "1.05rem", color: "#f8fafc", margin: "0 0 0.5rem 0" }}>🛡️ Weekly Error Logs (Strictly Opt-In)</h3>
-                <p style={{ fontSize: "0.85rem", color: "rgba(233, 238, 252, 0.7)", lineHeight: 1.6, margin: 0 }}>
-                  Diagnostic crash reporting is <strong>disabled by default</strong>. When explicitly enabled by you, the app sends anonymous software error logs once a week. It never logs usernames, file contents, IP addresses, or personal info, and you can view or clear local logs anytime.
-                </p>
-              </div>
-            </div>
-          </section>
+              <p style={{ margin: 0, color: "var(--muted)", lineHeight: 1.6 }}>
+                Auto-Sync can be toggled off anytime in Settings to restrict downloads to explicit clicks. Library caches stay inside your local <code>Wallpaper Sync App</code> AppData directory alongside existing v5 downloads so upgrading preserves previously synced files. Diagnostic reporting is strictly opt-in and excludes personal files or usernames.
+              </p>
+            </section>
+          </div>
         </div>
       </main>
-
-      {/* Footer */}
-      <footer
-        style={{
-          marginTop: "6rem",
-          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-          padding: "2.5rem 0",
-          textAlign: "center",
-          fontSize: "0.85rem",
-          color: "rgba(233, 238, 252, 0.52)",
-        }}
-      >
-        <div style={{ maxWidth: "1000px", margin: "0 auto", padding: "0 1.5rem" }}>
-          Wallpaper Sync · Built with ❤️ by Debanjan Dutta · Open Source under MIT
-        </div>
-      </footer>
-    </div>
+      <hr className="hr" />
+      <FooterSection />
+    </>
   );
 }

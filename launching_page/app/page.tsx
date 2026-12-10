@@ -6,30 +6,33 @@ import DownloadSection from "./_components/DownloadSection";
 import FooterSection from "./_components/FooterSection";
 import { fetchReleases, pickPrimaryAsset } from "./_lib/githubReleases";
 
-export const revalidate = 60; // Revalidate release metadata every 60 seconds
+export const revalidate = 60;
 
 export default async function HomePage() {
-  let releases = [] as Awaited<ReturnType<typeof fetchReleases>>;
+  let releases: Awaited<ReturnType<typeof fetchReleases>> = [];
   let releasesError: string | null = null;
 
   try {
     releases = await fetchReleases();
-  } catch (e: any) {
-    releasesError = e?.message || "Failed to load releases";
+  } catch (e: unknown) {
+    releasesError =
+      e instanceof Error ? e.message : "Failed to load releases";
   }
 
   const latestRelease = releases[0] || null;
-  const latestReleaseAsset = latestRelease ? pickPrimaryAsset(latestRelease.assets || []) : null;
+  const latestReleaseAsset = latestRelease
+    ? pickPrimaryAsset(latestRelease.assets || [])
+    : null;
   const olderReleases = releases.slice(1, 5);
+  const versionTag = latestRelease?.tag_name || "v6.0.0";
 
   return (
     <>
-      <Header />
+      <Header versionTag={versionTag} />
       <main>
         <HeroSection
           latestRelease={latestRelease}
           latestReleaseAsset={latestReleaseAsset}
-          releasesError={releasesError}
         />
         <hr className="hr" />
         <FeaturesSection />

@@ -21,18 +21,25 @@ export type GitHubRelease = {
 const OWNER = "Debanjan110d";
 const REPO = "wallpaper-sync-app";
 
+export function getRepoUrl() {
+  return `https://github.com/${OWNER}/${REPO}`;
+}
+
 export function getReleasePageUrl() {
   return `https://github.com/${OWNER}/${REPO}/releases`;
 }
 
+export function getLatestReleaseUrl() {
+  return `https://github.com/${OWNER}/${REPO}/releases/latest`;
+}
+
 export async function fetchReleases(): Promise<GitHubRelease[]> {
-  const url = `https://api.github.com/repos/${OWNER}/${REPO}/releases`;
+  const url = `https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=10`;
 
   const res = await fetch(url, {
     headers: {
       Accept: "application/vnd.github+json",
     },
-    // Cache for a bit so the page updates automatically without hammering GitHub.
     next: { revalidate: 60 },
   });
 
@@ -41,20 +48,36 @@ export async function fetchReleases(): Promise<GitHubRelease[]> {
   }
 
   const releases = (await res.json()) as GitHubRelease[];
-  return releases.filter((r) => !r.draft);
+  return releases
+    .filter((r) => !r.draft && !r.prerelease)
+    .sort((a, b) => {
+      const ta = a.published_at ? Date.parse(a.published_at) : 0;
+      const tb = b.published_at ? Date.parse(b.published_at) : 0;
+      return tb - ta;
+    });
 }
 
 export function pickPrimaryAsset(assets: GitHubReleaseAsset[]) {
-  const byExt = (ext: string) =>
-    assets.find((a) => a.name.toLowerCase().endsWith(ext));
+  const installerAssets = assets.filter((a) => {
+    const lower = a.name.toLowerCase();
+    return (
+      lower.endsWith(".exe") ||
+      lower.endsWith(".msi") ||
+      lower.endsWith(".zip")
+    );
+  });
 
-  return (
-    byExt(".exe") ||
-    byExt(".msi") ||
-    byExt(".zip") ||
-    assets[0] ||
-    null
+  const nsisSetup = installerAssets.find((a) =>
+    a.name.toLowerCase().endsWith("-setup.exe") || a.name.toLowerCase().endsWith(".exe")
   );
+  const msiAsset = installerAssets.find((a) =>
+    a.name.toLowerCase().endsWith(".msi")
+  );
+  const zipAsset = installerAssets.find((a) =>
+    a.name.toLowerCase().endsWith(".zip")
+  );
+
+  return nsisSetup || msiAsset || zipAsset || null;
 }
 
 export function formatBytes(bytes: number) {
@@ -73,14 +96,14 @@ export function formatDate(iso: string | null) {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, {
+  return d.toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
     day: "2-digit",
   });
 }
 
-export function extractHighlights(markdown: string | null, max = 4): string[] {
+export function extractHighlights(markdown: string | null, max = 6): string[] {
   if (!markdown) return [];
   const lines = markdown
     .split(/\r?\n/)
@@ -89,16 +112,13 @@ export function extractHighlights(markdown: string | null, max = 4): string[] {
 
   const bullets = lines
     .filter((l) => /^[-*]\s+/.test(l))
-    .map((l) => l.replace(/^[-*]\s+/, ""))
+    .map((l) => l.replace(/^[-*]\s+/, "").replace(/\*\*/g, "").replace(/`/g, ""))
     .filter((l) => l.length > 0);
 
   if (bullets.length > 0) return bullets.slice(0, max);
 
-  // Fallback: first non-empty lines, stripped of markdown headings
-  const plain = lines
+  return lines
     .filter((l) => !l.startsWith("#"))
-    .map((l) => l.replace(/`/g, ""))
+    .map((l) => l.replace(/\*\*/g, "").replace(/`/g, ""))
     .slice(0, max);
-
-  return plain;
 }

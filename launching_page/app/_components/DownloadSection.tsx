@@ -5,9 +5,11 @@ import {
   extractHighlights,
   formatBytes,
   formatDate,
+  getLatestReleaseUrl,
   getReleasePageUrl,
   pickPrimaryAsset,
 } from "../_lib/githubReleases";
+import { Download, ExternalLink, ShieldCheck } from "lucide-react";
 
 interface DownloadSectionProps {
   latestRelease: GitHubRelease | null;
@@ -20,188 +22,231 @@ export default function DownloadSection({
   latestRelease,
   latestReleaseAsset,
   olderReleases,
-  releasesError,
 }: DownloadSectionProps) {
+  const versionTag = latestRelease?.tag_name || "v6.0.0";
+  const primaryHref =
+    latestReleaseAsset?.browser_download_url || getLatestReleaseUrl();
+
+  const installerAssets = (latestRelease?.assets || []).filter((a) => {
+    const lower = a.name.toLowerCase();
+    return (
+      lower.endsWith(".exe") ||
+      lower.endsWith(".msi") ||
+      lower.endsWith(".zip") ||
+      lower.endsWith(".json") ||
+      lower.endsWith(".sig")
+    );
+  });
+
   return (
     <section className="section" id="download">
-      <div className="container" id="tour-download" style={{ maxWidth: "800px" }}>
-        <h2 className="sectionTitle">Download Wallpaper Sync</h2>
-        <p className="sectionSub">
-          Get the latest installer for Windows. No account needed.
-        </p>
+      <div className="container" style={{ maxWidth: "920px" }}>
+        <div style={{ marginBottom: "28px" }}>
+          <span className="eyebrow">Downloads</span>
+          <h2 className="sectionTitle">Install Wallpaper Sync on Windows</h2>
+          <p className="sectionSub">
+            Supports Windows 10 and Windows 11 (x64). No account or license key required.
+          </p>
+        </div>
 
-        <div
-          className="releaseItem stableCol"
-          style={{
-            border: "1px solid var(--cardBorder)",
-            background: "var(--card)",
-            padding: "2rem",
-            borderRadius: "var(--radius)",
-          }}
-        >
-          {latestRelease ? (
-            <>
+        <div className="releaseCard">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "16px",
+            }}
+          >
+            <div>
               <div
-                className="releaseTop"
                 style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "1rem",
+                  fontSize: "1.4rem",
+                  fontWeight: 650,
+                  color: "var(--fg)",
+                  letterSpacing: "-0.02em",
                 }}
               >
-                <div>
-                  <div
-                    className="releaseName"
-                    style={{ fontSize: "1.5rem", color: "var(--accent)", fontWeight: 700 }}
-                  >
-                    Latest Version: {latestRelease.tag_name}
-                  </div>
-                  <div className="releaseMeta" style={{ marginTop: 4, color: "var(--muted)" }}>
-                    Published on {formatDate(latestRelease.published_at)}
-                  </div>
-                </div>
-                <div>
-                  {latestReleaseAsset ? (
-                    <TrackLink
-                      className="btn btnPrimary"
-                      href={latestReleaseAsset.browser_download_url}
-                      analyticsEvent="download_click"
-                      style={{ padding: "12px 24px", fontSize: "0.95rem" }}
-                    >
-                      Download Installer (.exe)
-                    </TrackLink>
-                  ) : (
-                    <a
-                      className="btn btnPrimary"
-                      href={`${getReleasePageUrl()}/latest`}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ padding: "12px 24px", fontSize: "0.95rem" }}
-                    >
-                      View Latest Release
-                    </a>
-                  )}
-                </div>
+                {latestRelease ? `Release ${latestRelease.tag_name}` : "Latest Windows Release"}
               </div>
+              <div style={{ marginTop: "4px", fontSize: "0.875rem", color: "var(--muted)" }}>
+                {latestRelease?.published_at
+                  ? `Published ${formatDate(latestRelease.published_at)}`
+                  : "Hosted directly on GitHub Releases"}
+              </div>
+            </div>
 
-              {latestRelease.assets?.length ? (
-                <div
-                  className="assetList"
-                  style={{
-                    marginTop: "1.5rem",
-                    borderTop: "1px solid rgba(255,255,255,0.08)",
-                    paddingTop: "1rem",
-                  }}
-                >
-                  <div style={{ fontWeight: 600, marginBottom: "0.5rem", fontSize: "0.9rem" }}>
-                    Available Artifacts:
-                  </div>
-                  {latestRelease.assets.map((a) => (
-                    <div
-                      className="asset"
-                      key={a.id}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "0.85rem",
-                        marginTop: 4,
-                      }}
-                    >
-                      <TrackLink
-                        href={a.browser_download_url}
-                        analyticsEvent="download_click"
-                        style={{ color: "var(--fg)", textDecoration: "underline" }}
-                      >
-                        {a.name}
-                      </TrackLink>
-                      <span style={{ color: "var(--muted2)" }}>
-                        {formatBytes(a.size)} · {a.download_count} downloads
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
+            {latestReleaseAsset ? (
+              <TrackLink
+                className="btn btnPrimary"
+                href={primaryHref}
+                analyticsEvent="download_click"
+              >
+                <Download size={16} />
+                <span>
+                  Download {versionTag} ({formatBytes(latestReleaseAsset.size)})
+                </span>
+              </TrackLink>
+            ) : (
+              <a
+                className="btn btnPrimary"
+                href={primaryHref}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink size={16} />
+                <span>Open Latest Release</span>
+              </a>
+            )}
+          </div>
 
-              {latestRelease.body && (
-                <div
-                  className="releaseBody"
-                  style={{
-                    marginTop: "1.5rem",
-                    fontSize: "0.9rem",
-                    color: "var(--muted)",
-                    borderTop: "1px solid rgba(255,255,255,0.08)",
-                    paddingTop: "1rem",
-                  }}
-                >
-                  <strong style={{ display: "block", marginBottom: "0.5rem" }}>
-                    Release Highlights:
-                  </strong>
-                  {extractHighlights(latestRelease.body, 6).map((h) => (
-                    <div key={h} style={{ marginTop: 4 }}>
-                      • {h}
-                    </div>
-                  ))}
+          {installerAssets.length > 0 && (
+            <div
+              style={{
+                marginTop: "24px",
+                paddingTop: "20px",
+                borderTop: "1px solid var(--border)",
+                display: "grid",
+                gap: "8px",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "0.8rem",
+                  fontWeight: 600,
+                  color: "var(--muted)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                  marginBottom: "4px",
+                }}
+              >
+                Release Artifacts
+              </div>
+              {installerAssets.map((asset) => (
+                <div className="assetRow" key={asset.id}>
+                  <TrackLink
+                    href={asset.browser_download_url}
+                    analyticsEvent="download_click"
+                    style={{
+                      fontWeight: 600,
+                      fontSize: "0.9rem",
+                      color: "var(--fg)",
+                    }}
+                  >
+                    {asset.name}
+                  </TrackLink>
+                  <span style={{ fontSize: "0.82rem", color: "var(--muted2)" }}>
+                    {formatBytes(asset.size)}
+                    {asset.download_count > 0 ? ` · ${asset.download_count} downloads` : ""}
+                  </span>
                 </div>
-              )}
-            </>
-          ) : (
-            <div style={{ textAlign: "center", color: "var(--muted)" }}>
-              {releasesError || "No releases found."}
+              ))}
             </div>
           )}
+
+          {latestRelease?.body && (
+            <div
+              style={{
+                marginTop: "24px",
+                paddingTop: "20px",
+                borderTop: "1px solid var(--border)",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "0.85rem",
+                  fontWeight: 600,
+                  color: "var(--fg)",
+                  marginBottom: "10px",
+                }}
+              >
+                Release Notes
+              </div>
+              <ul
+                style={{
+                  margin: 0,
+                  paddingLeft: "18px",
+                  display: "grid",
+                  gap: "6px",
+                  fontSize: "0.88rem",
+                  color: "var(--muted)",
+                  lineHeight: 1.55,
+                }}
+              >
+                {extractHighlights(latestRelease.body, 6).map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div
+            style={{
+              marginTop: "20px",
+              padding: "12px 14px",
+              borderRadius: "var(--radius-md)",
+              background: "rgba(255, 255, 255, 0.025)",
+              border: "1px solid var(--border)",
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "10px",
+              fontSize: "0.82rem",
+              color: "var(--muted)",
+              lineHeight: 1.55,
+            }}
+          >
+            <ShieldCheck size={16} color="#E89B5B" style={{ flexShrink: 0, marginTop: "2px" }} />
+            <span>
+              Open-source installers without an EV signing certificate may trigger a Windows SmartScreen notice on initial launch (select <em>More info -&gt; Run anyway</em>). In-app updates verify SHA-256 checksums before execution.
+            </span>
+          </div>
         </div>
 
         {olderReleases.length > 0 && (
-          <details className="details" style={{ marginTop: "2rem", width: "100%" }}>
+          <details style={{ marginTop: "20px" }}>
             <summary
               style={{
                 cursor: "pointer",
-                padding: "10px",
+                padding: "10px 4px",
+                fontSize: "0.88rem",
                 fontWeight: 600,
-                color: "var(--accent)",
+                color: "var(--muted)",
               }}
             >
-              Older Versions
+              Previous Releases ({olderReleases.length})
             </summary>
-            <div style={{ marginTop: 15, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ marginTop: "10px", display: "grid", gap: "8px" }}>
               {olderReleases.map((r) => {
                 const a = pickPrimaryAsset(r.assets || []);
                 return (
-                  <div
-                    className="releaseItem"
-                    key={r.id}
-                    style={{
-                      padding: "12px 18px",
-                      background: "rgba(255,255,255,0.02)",
-                      border: "1px solid rgba(255,255,255,0.05)",
-                      borderRadius: "8px",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
+                  <div className="assetRow" key={r.id}>
                     <div>
-                      <div className="releaseName" style={{ fontSize: "1rem", fontWeight: 600 }}>
-                        {r.tag_name}
-                      </div>
-                      <div className="releaseMeta" style={{ fontSize: "0.8rem", color: "var(--muted2)" }}>
+                      <span style={{ fontWeight: 600, fontSize: "0.92rem" }}>{r.tag_name}</span>
+                      <span style={{ marginLeft: "12px", fontSize: "0.8rem", color: "var(--muted2)" }}>
                         {formatDate(r.published_at)}
-                      </div>
+                      </span>
                     </div>
-                    <div>
-                      {a ? (
-                        <TrackLink
-                          className="btn btnPrimary"
-                          href={a.browser_download_url}
-                          analyticsEvent="download_click"
-                          style={{ padding: "6px 14px", fontSize: "0.8rem" }}
-                        >
-                          Download
-                        </TrackLink>
-                      ) : null}
-                    </div>
+                    {a ? (
+                      <TrackLink
+                        className="btn btnGhost"
+                        href={a.browser_download_url}
+                        analyticsEvent="download_click"
+                        style={{ padding: "6px 12px", fontSize: "0.8rem" }}
+                      >
+                        Download ({formatBytes(a.size)})
+                      </TrackLink>
+                    ) : (
+                      <a
+                        className="btn btnGhost"
+                        href={r.html_url || getReleasePageUrl()}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ padding: "6px 12px", fontSize: "0.8rem" }}
+                      >
+                        View Release
+                      </a>
+                    )}
                   </div>
                 );
               })}

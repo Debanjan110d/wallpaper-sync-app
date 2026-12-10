@@ -4,14 +4,14 @@ import {
   GitHubRelease,
   GitHubReleaseAsset,
   formatBytes,
-  getReleasePageUrl,
+  getLatestReleaseUrl,
+  getRepoUrl,
 } from "../_lib/githubReleases";
-import { Download, ExternalLink } from "lucide-react";
+import { Download, ArrowUpRight, CheckCircle2 } from "lucide-react";
 
 interface HeroSectionProps {
   latestRelease: GitHubRelease | null;
   latestReleaseAsset: GitHubReleaseAsset | null;
-  releasesError: string | null;
 }
 
 export default function HeroSection({
@@ -19,113 +19,128 @@ export default function HeroSection({
   latestReleaseAsset,
 }: HeroSectionProps) {
   const versionLabel = latestRelease?.tag_name || "v6.0.0";
-  const assetSizeLabel = latestReleaseAsset ? ` (${formatBytes(latestReleaseAsset.size)})` : "";
+  const assetSizeLabel = latestReleaseAsset
+    ? ` (${formatBytes(latestReleaseAsset.size)})`
+    : "";
+  const primaryDownloadHref =
+    latestReleaseAsset?.browser_download_url || getLatestReleaseUrl();
 
   return (
-    <section className="hero" style={{ paddingTop: "56px", paddingBottom: "48px" }}>
+    <section className="heroWrap">
       <div className="container">
-        <div className="heroGrid" style={{ alignItems: "center", gap: "48px" }}>
+        <div className="heroHeaderGrid">
           <div>
-            <div
-              style={{
-                display: "inline-block",
-                fontSize: "0.75rem",
-                fontWeight: 600,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                color: "#E89B5B",
-                marginBottom: "14px",
-                fontFamily: "var(--font-geist-mono), monospace",
-              }}
-            >
+            <span className="eyebrow">
               {versionLabel} · Windows 10 &amp; 11 · Tauri v2 + Rust
-            </div>
+            </span>
 
             <h1
-              className="hTitle"
               style={{
-                fontSize: "clamp(2.2rem, 4.2vw, 3.3rem)",
+                fontSize: "clamp(2.25rem, 4.4vw, 3.35rem)",
                 fontWeight: 700,
-                lineHeight: 1.08,
+                lineHeight: 1.06,
                 letterSpacing: "-0.03em",
                 margin: 0,
-                color: "#F4F4F5",
+                color: "var(--fg)",
+                maxWidth: "660px",
               }}
             >
-              Desktop wallpapers, engineered in Rust.
+              Native 4K wallpapers without background bloat.
             </h1>
 
             <p
-              className="hSub"
               style={{
                 fontSize: "1.05rem",
                 lineHeight: 1.6,
                 marginTop: "18px",
+                marginBottom: 0,
                 color: "var(--muted)",
-                maxWidth: "520px",
+                maxWidth: "600px",
               }}
             >
-              Personalize your starter pack on first launch, browse full cloud collections via lightweight thumbnails, and control multi-monitor orientation without background bloat.
+              Choose your preferred visual styles on first launch to download a tailored starter pack, browse the cloud library using thumbnails, and apply non-destructive fit and orientation per monitor over Windows COM.
             </p>
 
-            <div className="actions" style={{ marginTop: "28px", display: "flex", gap: "12px", flexWrap: "wrap" }}>
+            <div
+              style={{
+                marginTop: "26px",
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                flexWrap: "wrap",
+              }}
+            >
               {latestReleaseAsset ? (
                 <TrackLink
                   className="btn btnPrimary"
-                  href={latestReleaseAsset.browser_download_url}
+                  href={primaryDownloadHref}
                   analyticsEvent="download_click"
-                  style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}
                 >
                   <Download size={16} />
-                  <span>Download {versionLabel} (.exe){assetSizeLabel}</span>
+                  <span>
+                    Download {versionLabel} (.exe){assetSizeLabel}
+                  </span>
                 </TrackLink>
               ) : (
                 <a
                   className="btn btnPrimary"
-                  href={`${getReleasePageUrl()}/latest`}
+                  href={primaryDownloadHref}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}
                 >
                   <Download size={16} />
                   <span>Download for Windows</span>
                 </a>
               )}
 
+              <a className="btn btnGhost" href="#download">
+                Release Notes &amp; MSI
+              </a>
+
               <a
-                className="btn btnGhost"
-                href="https://github.com/Debanjan110d/wallpaper-sync-app"
+                href={getRepoUrl()}
                 target="_blank"
                 rel="noreferrer"
-                style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  fontSize: "0.875rem",
+                  color: "var(--muted)",
+                  padding: "8px 6px",
+                }}
               >
-                <ExternalLink size={15} />
-                <span>Source on GitHub</span>
+                <span>Source Code</span>
+                <ArrowUpRight size={14} />
               </a>
             </div>
-
-            <div
-              style={{
-                marginTop: "24px",
-                display: "flex",
-                flexWrap: "wrap",
-                gap: "16px",
-                fontSize: "0.82rem",
-                color: "var(--muted2)",
-              }}
-            >
-              <span>No account required</span>
-              <span>·</span>
-              <span>SHA-256 verified downloads</span>
-              <span>·</span>
-              <span>Multi-monitor COM engine</span>
-            </div>
           </div>
 
-          <div className="heroCards">
-            <AppStudioPreview />
+          <div className="heroFactRail" aria-label="Technical highlights">
+            {[
+              "Personalized starter pack (~50–80 images)",
+              "SHA-256 verified downloads & resume",
+              "Per-display Windows COM fit & rotation",
+              "No accounts, telemetry lock-in, or ads",
+            ].map((item) => (
+              <div
+                key={item}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  fontSize: "0.84rem",
+                  color: "var(--muted)",
+                }}
+              >
+                <CheckCircle2 size={15} color="#E89B5B" style={{ flexShrink: 0 }} />
+                <span>{item}</span>
+              </div>
+            ))}
           </div>
         </div>
+
+        <AppStudioPreview />
       </div>
     </section>
   );
