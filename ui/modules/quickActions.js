@@ -167,9 +167,16 @@ function renderHealthReport(report) {
     const isHealthy = report.healthy;
     const issues = report.issues || [];
     const watchdog = report.watchdogStatus || {};
-    const activeWpName = report.activeWallpaper && report.activeWallpaper !== "None"
-        ? report.activeWallpaper.split(/[\\/]/).pop()
-        : "None configured";
+    const activeWpName = report.activeWallpaperTitle || (
+        report.activeWallpaper && report.activeWallpaper !== "None"
+            ? report.activeWallpaper.split(/[\\/]/).pop()
+            : "None configured"
+    );
+    const diskMB = report.diskUsageMB ?? report.totalStorageMB ?? 0;
+    const ramMB = report.memoryRssMB ?? 0;
+    const platformLabel = report.platform === "win32" || report.platform === "windows"
+        ? "Windows"
+        : (report.platform || "Windows");
 
     if (healthStatusEl) {
         healthStatusEl.innerHTML = isHealthy
@@ -216,7 +223,7 @@ function renderHealthReport(report) {
                     </span>
                 </div>
                 <div class="health-card-metric">${report.totalFiles} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">wallpapers</span></div>
-                <div class="health-card-sub">${report.diskUsageMB} MB used • ${report.readableFiles} valid</div>
+                <div class="health-card-sub">${diskMB} MB used • ${report.readableFiles} valid</div>
             </div>
 
             <div class="health-card">
@@ -258,9 +265,9 @@ function renderHealthReport(report) {
         </div>
 
         <div class="health-telemetry-bar">
-            <span>RAM RSS: <strong>${report.memoryRssMB} MB</strong></span>
-            <span>Version: <strong>v${report.version || "5.0.0"}</strong></span>
-            <span>Platform: <strong>${report.platform === "win32" ? "Windows" : report.platform}</strong></span>
+            <span>RAM RSS: <strong>${ramMB} MB</strong></span>
+            <span>Version: <strong>v${report.version || "6.0.0"}</strong></span>
+            <span>Platform: <strong>${platformLabel}</strong></span>
         </div>
 
         ${issuesHtml}

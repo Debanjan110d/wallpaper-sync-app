@@ -1,59 +1,27 @@
 {
   "name": "wallpaper-app",
-  "version": "5.2.1",
-  "description": "A Windows background application that syncs wallpapers and manages a local collection.",
-  "main": "main.js",
+  "version": "6.0.0",
+  "description": "Ultra-lightweight Rust/Tauri desktop companion for syncing, browsing, and managing multi-monitor 4K wallpapers.",
   "scripts": {
-    "dev": "node scripts/start-dev.js",
-    "start": "node scripts/start-dev.js",
-    "pack": "npx electron-builder --dir",
-    "dist": "npx electron-builder",
-    "publish": "npx electron-builder --win --publish always"
+    "dev": "npx @tauri-apps/cli@^2 dev",
+    "start": "npx @tauri-apps/cli@^2 dev",
+    "build": "npx @tauri-apps/cli@^2 build",
+    "tauri": "npx @tauri-apps/cli@^2"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/Debanjan110d/wallpaper-sync-app.git"
   },
-  "build": {
-    "appId": "com.wallpaper.syncapp",
-    "productName": "Wallpaper Sync App",
-    "win": {
-      "target": "nsis",
-      "icon": "icon.png",
-      "cscLink": "scripts/self-signed-cert.pfx",
-      "cscKeyPassword": "password"
-    },
-    "asar": true,
-    "extraResources": [
-      {
-        "from": "wall_img",
-        "to": "wall_img",
-        "filter": [
-          "**/*"
-        ]
-      }
-    ],
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "releaseType": "release"
-      }
-    ]
-  },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "tauri",
+    "rust",
+    "wallpaper",
+    "windows",
+    "multi-monitor"
+  ],
+  "author": "Debanjan Dutta",
   "license": "ISC",
-  "dependencies": {
-    "axios": "latest",
-    "electron-updater": "^6.6.2",
-    "wallpaper": "latest"
-  },
   "devDependencies": {
-    "electron": "latest",
-    "electron-builder": "^26.8.1"
+    "@tauri-apps/cli": "^2.5.0"
   }
 }

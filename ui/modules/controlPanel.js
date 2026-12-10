@@ -1,6 +1,6 @@
 // Right-Side Control Panel Coordinator (Slideshow, Now Playing, System Status, Watchdog)
 import { store } from "../store.js";
-import { toFileUrl, showToast } from "./utils.js";
+import { resolveWallpaperSrc, showToast } from "./utils.js";
 import { setSlideshowPlaybackUI, updatePlayerStatusText } from "./player.js";
 import { updateQuickActionSlideshowUI } from "./quickActions.js";
 import { openSettingsModal } from "./modal.js";
@@ -131,12 +131,19 @@ function initRightSlideshowControls() {
         nextBtn.addEventListener("click", async () => {
             nextBtn.disabled = true;
             try {
-                await window.api.syncNow();
-                showToast("Advanced to next wallpaper", "success");
+                const res = window.api.nextWallpaper
+                    ? await window.api.nextWallpaper()
+                    : await window.api.syncNow();
+                if (res && res.error) {
+                    showToast(res.error, "error");
+                } else {
+                    await store.updateWallpaperInfo();
+                    showToast("Advanced to next local wallpaper", "success");
+                }
             } catch (err) {
-                showToast("Error advancing wallpaper", "error");
+                showToast("Error advancing wallpaper: " + err.message, "error");
             } finally {
-                setTimeout(() => { nextBtn.disabled = false; }, 600);
+                setTimeout(() => { nextBtn.disabled = false; }, 400);
             }
         });
     }
@@ -422,14 +429,19 @@ export function updateNowPlayingCard(explicitImg = null) {
 
     const currentImg = explicitImg || images.find(img => img.path === activePath);
     const filename = currentImg ? currentImg.filename : activePath.split(/[\\/]/).pop();
-    const cleanName = filename ? filename.split(".")[0] : "Desktop Wallpaper";
+    const hash = currentImg?.hash || (filename ? filename.split(".")[0] : "");
+    const meta = store.state.localMetadata?.wallpaper_metadata?.[hash] || {};
+    const colNames = (Array.isArray(meta.collection_ids) ? meta.collection_ids : (meta.collection_id ? [meta.collection_id] : []))
+        .map(id => store.state.collectionsById?.get(Number(id))?.name)
+        .filter(Boolean)
+        .join(", ");
+    const cleanName = meta.title || meta.file_name || (filename ? filename.split(".")[0] : "Desktop Wallpaper");
 
     if (placeholder) placeholder.style.display = "none";
     if (cardContent) cardContent.style.display = "flex";
 
     if (cardImg) {
-        const fileUrl = toFileUrl(activePath);
-        cardImg.src = fileUrl;
+        cardImg.src = currentImg ? resolveWallpaperSrc(currentImg, false) : resolveWallpaperSrc({ path: activePath, downloadState: "available_offline" }, false);
     }
     applyAdaptiveAmbientHue(activePath, currentImg);
 
@@ -438,7 +450,7 @@ export function updateNowPlayingCard(explicitImg = null) {
         cardTitle.title = cleanName;
     }
     if (cardMeta) {
-        cardMeta.textContent = currentImg ? "Active Desktop • 4K Ultra HD" : "Active Desktop Wallpaper";
+        cardMeta.textContent = colNames || (currentImg ? "Active Desktop · 4K" : "Active Desktop Wallpaper");
     }
 
     if (cardCounter && images.length > 0) {

@@ -55,8 +55,11 @@ Thumbs.db
 coverage/
 *.tsbuildinfo
 
+# Tauri / Rust build artifacts
+src-tauri/target/
+release-notes.md
+
 # Project-specific
-# Note: `wall_img/` is intentionally tracked (packaged into releases).
 settings.json
 
 # Local scratch / debug artifacts

@@ -1,6 +1,6 @@
 // Hero Slideshow Slider component
 import { store } from "../store.js";
-import { toFileUrl } from "./utils.js";
+import { resolveWallpaperSrc } from "./utils.js";
 
 export function renderHeroSlider() {
     const container = document.getElementById("heroSliderSection");
@@ -23,15 +23,14 @@ export function renderHeroSlider() {
 
         const hash = img.filename.split(".")[0];
         const meta = store.state.localMetadata.wallpaper_metadata[hash] || {};
-        const colName = store.state.localMetadata.collections.find(c => c.id === meta.collection_id)?.name || "Default Library";
-        const catId = store.state.localMetadata.collections.find(c => c.id === meta.collection_id)?.category_id;
-        const catName = store.state.localMetadata.categories.find(c => c.id === catId)?.name || "Featured";
+        const colName = store.state.collectionsById.get(Number(meta.collection_id))?.name || "Featured Library";
+        const catName = img.primaryCategory || meta.primary_category || "Featured";
 
         slide.innerHTML = `
-            <img src="${toFileUrl(img.thumbPath || img.path)}" class="hero-slide-img" alt="${img.filename}" draggable="false" loading="eager" decoding="async" />
+            <img src="${resolveWallpaperSrc(img, false)}" class="hero-slide-img" alt="${img.filename}" draggable="false" loading="eager" decoding="async" />
             <div class="hero-slide-overlay"></div>
             <div class="hero-slide-content">
-                <div class="hero-featured-tag">✨ Featured Collection</div>
+                <div class="hero-featured-tag">✨ ${catName}</div>
                 <h3 class="hero-slide-title">${colName}</h3>
                 <p class="hero-slide-desc">Breathtaking high-definition wallpapers for your desktop.</p>
                 <div class="hero-actions-row">

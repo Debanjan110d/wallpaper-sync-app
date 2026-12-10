@@ -79,10 +79,10 @@ export function updatePlayerStatusText() {
         if (src.type === "favorites") {
             sourceLabel = "Favorites";
         } else if (src.type === "category" && src.id) {
-            const cat = store.state.localMetadata.categories.find(c => String(c.id) === String(src.id));
-            sourceLabel = cat ? cat.name : "Category";
+            sourceLabel = String(src.id);
         } else if (src.type === "collection" && src.id) {
-            const col = store.state.localMetadata.collections.find(c => String(c.id) === String(src.id));
+            const col = store.state.collectionsById.get(Number(src.id))
+                || (store.state.localMetadata.collections || []).find(c => String(c.id) === String(src.id));
             sourceLabel = col ? col.name : "Collection";
         }
 
@@ -111,16 +111,20 @@ export function populateSlideshowSourceOptions() {
 
     if (activeType === "category") {
         slideshowSourceIdRow.classList.remove("hidden");
-        store.state.localMetadata.categories.forEach(cat => {
-            const selectedAttr = (currentSource.type === "category" && String(currentSource.id) === String(cat.id)) ? "selected" : "";
-            slideshowSourceId.innerHTML += `<option value="${cat.id}" ${selectedAttr}>${cat.name}</option>`;
+        const categories = Array.from(new Set(
+            (store.state.currentImages || [])
+                .map(i => i.primaryCategory)
+                .filter(Boolean)
+        )).sort();
+        categories.forEach(catName => {
+            const selectedAttr = (currentSource.type === "category" && String(currentSource.id) === String(catName)) ? "selected" : "";
+            slideshowSourceId.innerHTML += `<option value="${catName}" ${selectedAttr}>${catName}</option>`;
         });
     } else if (activeType === "collection") {
         slideshowSourceIdRow.classList.remove("hidden");
-        store.state.localMetadata.collections.forEach(col => {
-            const categoryName = store.state.localMetadata.categories.find(c => c.id === col.category_id)?.name || "Uncategorized";
+        (store.state.localMetadata.collections || []).forEach(col => {
             const selectedAttr = (currentSource.type === "collection" && String(currentSource.id) === String(col.id)) ? "selected" : "";
-            slideshowSourceId.innerHTML += `<option value="${col.id}" ${selectedAttr}>${col.name} (${categoryName})</option>`;
+            slideshowSourceId.innerHTML += `<option value="${col.id}" ${selectedAttr}>${col.name}</option>`;
         });
     } else {
         slideshowSourceIdRow.classList.add("hidden");
@@ -186,20 +190,20 @@ export function initPlayer() {
     if (playerNextBtn) {
         playerNextBtn.addEventListener("click", async () => {
             playerNextBtn.disabled = true;
-            store.setSyncProgress(0);
             try {
-                const result = await window.api.syncNow();
-                store.setSyncProgress(100);
-                await store.updateWallpaperInfo();
-                await store.loadWallpapers();
-
-                // Trigger review eligibility check after application
-                store.state.settings = await window.api.getSettings();
-                import("./modal.js").then(m => m.checkReviewEligibility());
-
-                showToast("Rotated next slideshow wallpaper", "success");
+                const res = window.api.nextWallpaper
+                    ? await window.api.nextWallpaper()
+                    : await window.api.syncNow();
+                if (res && res.error) {
+                    showToast(res.error, "error");
+                } else {
+                    await store.updateWallpaperInfo();
+                    store.state.settings = await window.api.getSettings();
+                    import("./modal.js").then(m => m.checkReviewEligibility());
+                    showToast("Switched to next local wallpaper", "success");
+                }
             } catch (e) {
-                showToast("Failed to rotate: " + e.message, "error");
+                showToast("Failed to switch wallpaper: " + e.message, "error");
             }
             playerNextBtn.disabled = false;
         });

@@ -1,80 +1,93 @@
-import { RefreshCw, Shield, Sparkles, Palette, Keyboard, Zap } from "lucide-react";
+import { Download, Monitor, RefreshCw, Shield } from "lucide-react";
 
 const FEATURES = [
   {
+    icon: Download,
+    title: "Curated Starter Packs & Selective Sync",
+    description: "Select preferred genres on first run to download a compact starter set while browsing the full 750+ catalog via thumbnails.",
+  },
+  {
+    icon: Monitor,
+    title: "Per-Monitor Display & Orientation Controls",
+    description: "Target specific screens or all displays through Windows IDesktopWallpaper COM with Fill/Fit/Span modes and non-destructive 0°/90°/180°/270° renders.",
+  },
+  {
     icon: RefreshCw,
-    title: "Precision Slideshow",
-    description: "Rotate wallpapers by custom intervals (10s to 24h). Filter by favorites, specific collections, or last 10 uploads.",
-    color: "#3b82f6",
+    title: "Instant Slideshow & Queue Manager",
+    description: "Skip locally without waiting for cloud syncs. Downloads share one queue with pause, resume, cancel, exponential backoff retry, and SHA-256 verification.",
   },
   {
     icon: Shield,
-    title: "Self-Healing Watchdog",
-    description: "Monitors Windows background registry every 3 seconds. Silently auto-recovers your wallpaper if Windows or third-party apps reset it.",
-    color: "#22c55e",
-  },
-  {
-    icon: Sparkles,
-    title: "Gemini 2.5 Flash Tagging",
-    description: "Every cloud wallpaper is analyzed for mood, aesthetic genre, aspect ratio, and dominant RGB color swatches automatically.",
-    color: "#a855f7",
-  },
-  {
-    icon: Palette,
-    title: "Dual Velvet Themes",
-    description: "Beautifully styled in both warm Light mode (#FFEAD3/#E89B5B) and deep Velvet Dark mode (#2C2C2C/#853953).",
-    color: "#f59e0b",
-  },
-  {
-    icon: Keyboard,
-    title: "Keyboard Shortcuts",
-    description: "Full power-user workflow: Ctrl+K for search, Alt+S for slideshow, Alt+N for next, Alt+R for random, and Alt+F for favorites.",
-    color: "#ec4899",
-  },
-  {
-    icon: Zap,
-    title: "Featherweight & Private",
-    description: "Idles at just ~45MB RAM. 100% open-source under MIT, zero accounts needed, and zero background telemetry.",
-    color: "#06b6d4",
+    title: "Native Tray Lifecycle & In-App Updates",
+    description: "Built on Tauri v2 + Rust with recovery watchdog, new-wallpaper notifications, and direct in-app installer updates you can download or ignore.",
   },
 ];
 
 export default function FeaturesSection() {
   return (
-    <section className="section" id="features">
+    <section className="section" id="features" style={{ padding: "64px 0" }}>
       <div className="container">
-        <div style={{ textAlign: "center", maxWidth: "700px", margin: "0 auto 3rem auto" }}>
-          <h2 className="sectionTitle">Engineered for Windows Enthusiasts</h2>
-          <p className="sectionSub">
-            Everything you’d expect from a world-class desktop utility — without the bloat, ads, or background CPU drain.
+        <div style={{ maxWidth: "620px", marginBottom: "40px" }}>
+          <div
+            style={{
+              fontSize: "0.75rem",
+              fontWeight: 600,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              color: "#E89B5B",
+              marginBottom: "8px",
+              fontFamily: "var(--font-geist-mono), monospace",
+            }}
+          >
+            Core Capabilities
+          </div>
+          <h2 className="sectionTitle" style={{ margin: "0 0 10px 0", fontSize: "1.9rem", letterSpacing: "-0.02em" }}>
+            Designed for low overhead and direct control.
+          </h2>
+          <p className="sectionSub" style={{ margin: 0, color: "var(--muted)", lineHeight: 1.6 }}>
+            Every workflow runs locally in compiled Rust without accounts, ads, or bloated Electron windows staying resident in memory.
           </p>
         </div>
 
-        <div className="featureGrid">
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+            gap: "16px",
+          }}
+        >
           {FEATURES.map((item) => {
             const Icon = item.icon;
             return (
-              <div className="feature" key={item.title}>
+              <div
+                key={item.title}
+                style={{
+                  padding: "24px",
+                  borderRadius: "12px",
+                  background: "rgba(255, 255, 255, 0.025)",
+                  border: "1px solid rgba(255, 255, 255, 0.08)",
+                }}
+              >
                 <div
                   style={{
-                    width: "44px",
-                    height: "44px",
-                    borderRadius: "12px",
-                    background: `${item.color}20`,
-                    border: `1px solid ${item.color}40`,
-                    color: item.color,
+                    width: "36px",
+                    height: "36px",
+                    borderRadius: "8px",
+                    background: "rgba(232, 155, 91, 0.12)",
+                    border: "1px solid rgba(232, 155, 91, 0.25)",
+                    color: "#E89B5B",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    marginBottom: "14px",
+                    marginBottom: "16px",
                   }}
                 >
-                  <Icon size={22} />
+                  <Icon size={18} />
                 </div>
-                <h3 style={{ fontSize: "1.15rem", fontWeight: 700, color: "#fff", marginBottom: "8px" }}>
+                <h3 style={{ fontSize: "1.05rem", fontWeight: 600, color: "#F4F4F5", margin: "0 0 8px 0" }}>
                   {item.title}
                 </h3>
-                <p style={{ color: "rgba(233, 238, 252, 0.72)", fontSize: "0.92rem", lineHeight: 1.6 }}>
+                <p style={{ color: "var(--muted)", fontSize: "0.92rem", lineHeight: 1.55, margin: 0 }}>
                   {item.description}
                 </p>
               </div>

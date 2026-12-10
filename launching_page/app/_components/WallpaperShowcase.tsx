@@ -176,7 +176,7 @@ export default function WallpaperShowcase() {
             Explore 4K Curated Wallpapers
           </h2>
           <p className="sectionSub">
-            Every wallpaper is automatically tagged with visual aesthetics, mood keywords, and dominant color palettes via Gemini 2.5 Flash.
+            Browse curated collections via instant cloud thumbnails and selectively download 4K originals on demand.
           </p>
 
           {/* Category Filter Pills */}

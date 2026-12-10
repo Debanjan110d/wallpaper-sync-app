@@ -15,12 +15,12 @@ import {
     showLightboxAt,
     closeLightbox,
     resetFiltersUI,
-    openAllCollectionsModal,
-    initBatchFixBanner
+    openAllCollectionsModal
 } from "./modules/gallery.js";
+import { initOnboardingAndQueueUI, openOnboardingModal } from "./modules/onboarding.js";
 import { initDrawer, closeDetailDrawer } from "./modules/drawer.js";
 import { initPlayer, setSlideshowPlaybackUI, updatePlayerStatusText } from "./modules/player.js";
-import { initReviewModal, checkReviewEligibility, updateMetadataSyncUI, openReviewModal, initSettingsModal, openSettingsModal } from "./modules/modal.js";
+import { initReviewModal, checkReviewEligibility, updateMetadataSyncUI, openReviewModal, initSettingsModal, openSettingsModal, syncSettingsUpdateState } from "./modules/modal.js";
 import { initQuickActions } from "./modules/quickActions.js";
 import { initControlPanel, syncRightControlPanelState, handleAppVisibilityChange, updateNowPlayingCard } from "./modules/controlPanel.js";
 import { initShortcuts } from "./modules/shortcuts.js";
@@ -51,7 +51,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 
 
-        // Fetch local cache and sync connection status
+        // Fetch local cache, monitors, and sync connection status
+        await store.refreshMonitors();
         await store.refreshMetadata();
         await store.loadWallpapers();
         await store.updateWallpaperInfo();
@@ -59,8 +60,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Apply Now Playing card and dynamic adaptive ambient hue on startup
         updateNowPlayingCard();
 
-        // Check for sideways wallpapers and display 1-click batch fix banner if detected
-        initBatchFixBanner();
+        // Initialize onboarding & centralized download queue bar
+        initOnboardingAndQueueUI();
+
+        // Launch Spotify-style personalization modal on first launch instead of auto-downloading full library
+        if (store.state.settings && !store.state.settings.onboardingCompleted) {
+            openOnboardingModal(false);
+        }
 
         // Sync slides button state based on loaded settings
         setSlideshowPlaybackUI(!!store.state.settings.slideshow);
@@ -339,37 +345,58 @@ document.addEventListener("DOMContentLoaded", async () => {
     const notifOpenSettingsBtn = document.getElementById("notifOpenSettingsBtn");
     const btnHelp = document.getElementById("btnHelp");
 
-    function renderNotificationsList(notifications = []) {
+    let cachedNotifications = [];
+    let activeNotifFilter = "all";
+
+    document.querySelectorAll("#notifFilterTabs .notif-filter-pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+            document.querySelectorAll("#notifFilterTabs .notif-filter-pill").forEach(p => p.classList.remove("active"));
+            pill.classList.add("active");
+            activeNotifFilter = pill.dataset.filter || "all";
+            renderNotificationsList(cachedNotifications);
+        });
+    });
+
+    function renderNotificationsList(notifications = cachedNotifications) {
+        cachedNotifications = Array.isArray(notifications) ? notifications : [];
         const notifList = document.getElementById("notifList");
         const notifCountBadge = document.getElementById("notifCountBadge");
         if (!notifList) return;
 
-        const count = notifications.length;
+        const unreadCount = cachedNotifications.filter(n => n.unread !== false).length;
         if (notifCountBadge) {
-            notifCountBadge.textContent = String(count);
-            notifCountBadge.style.display = count > 0 ? "inline-block" : "none";
+            notifCountBadge.textContent = String(unreadCount || cachedNotifications.length);
+            notifCountBadge.style.display = cachedNotifications.length > 0 ? "inline-block" : "none";
         }
         if (notifDot) {
-            if (count > 0) notifDot.classList.remove("hidden");
+            if (unreadCount > 0) notifDot.classList.remove("hidden");
             else notifDot.classList.add("hidden");
         }
 
+        const filtered = cachedNotifications.filter((n) => {
+            if (activeNotifFilter === "all") return true;
+            if (activeNotifFilter === "updates") return n.type === "updates";
+            if (activeNotifFilter === "wallpapers") return n.type === "wallpapers";
+            if (activeNotifFilter === "alerts") return n.type !== "updates" && n.type !== "wallpapers";
+            return true;
+        });
+
         notifList.innerHTML = "";
 
-        if (count === 0) {
+        if (filtered.length === 0) {
             notifList.innerHTML = `
                 <div style="padding: 24px 16px; text-align: center; color: var(--text-muted); font-size: 12px;">
-                    <div style="font-size: 24px; margin-bottom: 8px;">✓</div>
+                    <div style="font-size: 22px; margin-bottom: 8px;">✓</div>
                     <div>You're all caught up!</div>
-                    <div style="font-size: 11px; color: var(--text-dim); margin-top: 4px;">No new notifications or update alerts.</div>
+                    <div style="font-size: 11px; color: var(--text-dim); margin-top: 4px;">No notifications in this category.</div>
                 </div>
             `;
             return;
         }
 
-        notifications.forEach((item) => {
+        filtered.forEach((item) => {
             const card = document.createElement("div");
-            card.className = "notif-item highlight";
+            card.className = `notif-item ${item.unread !== false ? "highlight" : ""}`;
 
             const iconMap = {
                 updates: "🚀",
@@ -382,15 +409,28 @@ document.addEventListener("DOMContentLoaded", async () => {
             };
             const icon = iconMap[item.type] || "🔔";
 
-            let actionHtml = "";
-            if (item.action === "download-update") {
-                actionHtml = `<button class="notif-action-btn" type="button">⬇️ Download Update</button>`;
-            } else if (item.action === "sync-library" || item.type === "wallpapers" || item.actionType === "sync") {
-                actionHtml = `<button class="notif-action-btn" type="button">${item.actionLabel || '🔄 Sync Now'}</button>`;
+            let actionsHtml = "";
+            if (item.type === "updates" || item.action === "download-update" || item.action === "install-update") {
+                const isReady = item.action === "install-update";
+                actionsHtml = `
+                    <div class="notif-actions-row">
+                        <button class="notif-action-btn primary-notif-action" type="button">${isReady ? "🚀 Install Update" : "⬇️ Download Update"}</button>
+                        ${!isReady ? `<button class="notif-action-btn secondary ignore-update-notif" type="button">Ignore</button>` : ""}
+                    </div>
+                `;
+            } else if (item.action === "browse-new-wallpapers" || item.type === "wallpapers") {
+                actionsHtml = `
+                    <div class="notif-actions-row">
+                        <button class="notif-action-btn primary-notif-action" type="button">🖼️ Browse New</button>
+                        <button class="notif-action-btn secondary sync-new-notif" type="button">🔄 Sync Now</button>
+                    </div>
+                `;
+            } else if (item.action === "sync-library" || item.actionType === "sync") {
+                actionsHtml = `<div class="notif-actions-row"><button class="notif-action-btn primary-notif-action" type="button">${item.actionLabel || "🔄 Sync Now"}</button></div>`;
             } else if (item.actionType === "link" && item.actionUrl) {
-                actionHtml = `<button class="notif-action-btn" type="button">${item.actionLabel || '🔗 View Details'}</button>`;
+                actionsHtml = `<div class="notif-actions-row"><button class="notif-action-btn primary-notif-action" type="button">${item.actionLabel || "🔗 View Details"}</button></div>`;
             } else if (item.action === "review" || item.type === "review") {
-                actionHtml = `<button class="notif-action-btn" type="button">★ Write Review</button>`;
+                actionsHtml = `<div class="notif-actions-row"><button class="notif-action-btn primary-notif-action" type="button">★ Write Review</button></div>`;
             }
 
             card.innerHTML = `
@@ -400,8 +440,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                         <div class="notif-item-title">${item.title}</div>
                         <button class="notif-card-dismiss" type="button" title="Dismiss" style="background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:12px; padding:0 2px;">✕</button>
                     </div>
-                    <div class="notif-item-text">${item.body || item.message}</div>
-                    ${actionHtml}
+                    <div class="notif-item-text">${item.body || item.message || ""}</div>
+                    ${actionsHtml}
                 </div>
             `;
 
@@ -409,27 +449,49 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (dismissBtn) {
                 dismissBtn.addEventListener("click", async (e) => {
                     e.stopPropagation();
-                    if (window.api && window.api.dismissNotification) {
+                    if (window.api?.dismissNotification) {
                         await window.api.dismissNotification(item.id);
                     }
-                    card.remove();
+                    cachedNotifications = cachedNotifications.filter(n => n.id !== item.id);
+                    renderNotificationsList(cachedNotifications);
                 });
             }
 
-            const actionBtn = card.querySelector(".notif-action-btn");
+            const ignoreUpBtn = card.querySelector(".ignore-update-notif");
+            if (ignoreUpBtn) {
+                ignoreUpBtn.addEventListener("click", async (e) => {
+                    e.stopPropagation();
+                    const st = await window.api.getUpdateState();
+                    await window.api.ignoreUpdate(st?.version || "");
+                    showToast("This update version will be ignored.", "info");
+                });
+            }
+
+            const syncNewBtn = card.querySelector(".sync-new-notif");
+            if (syncNewBtn) {
+                syncNewBtn.addEventListener("click", async () => {
+                    notificationsFlyout?.classList.add("hidden");
+                    await store.triggerBackgroundSync(true);
+                });
+            }
+
+            const actionBtn = card.querySelector(".primary-notif-action");
             if (actionBtn) {
                 actionBtn.addEventListener("click", async () => {
                     notificationsFlyout?.classList.add("hidden");
-                    if (item.action === "download-update") {
-                        await window.api.downloadUpdate();
-                    } else if (item.action === "sync-library" || item.type === "wallpapers" || item.actionType === "sync") {
+                    if (item.action === "install-update") {
+                        await window.api.installUpdate();
+                    } else if (item.type === "updates" || item.action === "download-update") {
+                        openUpdatePromptModal(await window.api.getUpdateState());
+                    } else if (item.action === "browse-new-wallpapers" || item.type === "wallpapers") {
+                        resetFiltersUI();
+                        await store.loadWallpapers();
+                        document.getElementById("recentlyAddedSection")?.scrollIntoView({ behavior: "smooth" });
+                    } else if (item.action === "sync-library" || item.actionType === "sync") {
                         await store.triggerBackgroundSync(true);
                     } else if (item.actionType === "link" && item.actionUrl) {
-                        if (window.api && window.api.openExternalUrl) {
-                            window.api.openExternalUrl(item.actionUrl);
-                        } else {
-                            window.open(item.actionUrl, "_blank");
-                        }
+                        if (window.api?.openExternalUrl) window.api.openExternalUrl(item.actionUrl);
+                        else window.open(item.actionUrl, "_blank");
                     } else if (item.action === "review" || item.type === "review") {
                         openReviewModal();
                     }
@@ -483,14 +545,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (notifMarkReadBtn) {
         notifMarkReadBtn.addEventListener("click", async () => {
             if (notifDot) notifDot.classList.add("hidden");
-            const countBadge = document.getElementById("notifCountBadge");
-            if (countBadge) countBadge.textContent = "0";
-            if (window.api && window.api.clearNotifications) {
+            if (window.api?.markAllNotificationsRead) {
+                await window.api.markAllNotificationsRead();
+            } else if (window.api?.clearNotifications) {
                 await window.api.clearNotifications();
             }
-            renderNotificationsList([]);
-            notificationsFlyout?.classList.add("hidden");
-            showToast("Notifications marked as read", "info");
+            cachedNotifications = cachedNotifications.map(n => ({ ...n, unread: false }));
+            renderNotificationsList(cachedNotifications);
+            showToast("All notifications marked as read", "info");
         });
     }
 
@@ -856,48 +918,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Lightbox Modal Controls
     const lightboxBackdrop = document.getElementById("lightboxBackdrop");
     const lightboxClose = document.getElementById("lightboxClose");
-    const lightboxRotateBtn = document.getElementById("lightboxRotateBtn");
     const lightboxPrev = document.getElementById("lightboxPrev");
     const lightboxNext = document.getElementById("lightboxNext");
 
     if (lightboxBackdrop) lightboxBackdrop.addEventListener("click", closeLightbox);
     if (lightboxClose) lightboxClose.addEventListener("click", closeLightbox);
-    if (lightboxRotateBtn) {
-        lightboxRotateBtn.addEventListener("click", async () => {
-            const currentImages = store.state.currentImages || [];
-            const idx = store.state.lightboxIndex;
-            if (idx === undefined || idx < 0 || idx >= currentImages.length) return;
-            const currentImg = currentImages[idx];
-            lightboxRotateBtn.disabled = true;
-            try {
-                const res = await window.api.rotateWallpaper(currentImg.path, 90);
-                if (res && res.success) {
-                    const cacheBuster = `?t=${Date.now()}`;
-                    const newUrl = toFileUrl(currentImg.path) + cacheBuster;
-                    const lightboxImage = document.getElementById("lightboxImage");
-                    if (lightboxImage) lightboxImage.src = newUrl;
-
-                    // Refresh image everywhere in DOM (catalog cards, thumbnails)
-                    const encName = encodeURIComponent(currentImg.filename);
-                    document.querySelectorAll("img").forEach(imgEl => {
-                        if (imgEl.src && (imgEl.src.includes(encName) || imgEl.src.includes(currentImg.filename))) {
-                            imgEl.src = newUrl;
-                        }
-                    });
-
-                    // If active wallpaper, update Now Playing card & dynamic ambient hue
-                    if (store.state.settings && store.state.settings.activeWallpaper === currentImg.path) {
-                        import("./modules/controlPanel.js").then(m => m.updateNowPlayingCard(currentImg));
-                    }
-                    showToast("Wallpaper rotated 90° clockwise", "success");
-                }
-            } catch (err) {
-                showToast("Failed to rotate wallpaper: " + (err.message || "Unknown error"), "error");
-            } finally {
-                lightboxRotateBtn.disabled = false;
-            }
-        });
-    }
     if (lightboxPrev) {
         lightboxPrev.addEventListener("click", () => {
             const currentImages = store.state.currentImages || [];
@@ -1011,29 +1036,125 @@ document.addEventListener("DOMContentLoaded", async () => {
         );
     });
 
-    // Top Header updater widgets
+    // Top Header updater widgets & In-App Update Pop-up Modal
     const updateStatusText = document.getElementById("updateStatusText");
     const checkUpdatesBtn = document.getElementById("checkUpdatesBtn");
     const downloadUpdateBtn = document.getElementById("downloadUpdateBtn");
     const installUpdateBtn = document.getElementById("installUpdateBtn");
+    const updatePromptModal = document.getElementById("updatePromptModal");
+    let updatePromptDismissedSession = false;
+
+    function openUpdatePromptModal(state) {
+        if (!updatePromptModal || !state || !state.available) return;
+        const titleEl = document.getElementById("updatePromptTitle");
+        const metaEl = document.getElementById("updatePromptMeta");
+        const notesEl = document.getElementById("updatePromptNotes");
+        const actionBtn = document.getElementById("updatePromptActionBtn");
+        const progWrap = document.getElementById("updatePromptProgressWrap");
+        const progFill = document.getElementById("updatePromptProgressFill");
+        const progLabel = document.getElementById("updatePromptProgressLabel");
+
+        if (titleEl) titleEl.textContent = `Wallpaper Sync v${state.version} Available`;
+        if (metaEl) metaEl.textContent = `Installed: v${state.currentVersion || "6.0.0"} → Latest: v${state.version}`;
+        if (notesEl) notesEl.textContent = state.notes || "Includes performance improvements, bug fixes, and stability enhancements.";
+
+        if (progWrap) {
+            if (state.downloading || state.downloaded) progWrap.classList.remove("hidden");
+            else progWrap.classList.add("hidden");
+        }
+        if (progFill) progFill.style.width = `${state.progress || (state.downloaded ? 100 : 0)}%`;
+        if (progLabel) {
+            progLabel.textContent = state.downloaded
+                ? "Installer ready! Click below to launch setup and upgrade."
+                : `Downloading installer... ${state.progress || 0}%`;
+        }
+        if (actionBtn) {
+            actionBtn.disabled = !!state.downloading;
+            actionBtn.textContent = state.downloaded
+                ? "Install & Restart Now"
+                : state.downloading
+                    ? `Downloading (${state.progress || 0}%)...`
+                    : "Download & Install";
+        }
+
+        updatePromptModal.classList.remove("hidden");
+    }
+
+    function wireUpdatePromptModal() {
+        const backdrop = document.getElementById("updatePromptBackdrop");
+        const closeBtn = document.getElementById("closeUpdatePromptBtn");
+        const laterBtn = document.getElementById("updatePromptLaterBtn");
+        const ignoreBtn = document.getElementById("updatePromptIgnoreBtn");
+        const actionBtn = document.getElementById("updatePromptActionBtn");
+
+        const dismissPopup = () => {
+            updatePromptDismissedSession = true;
+            updatePromptModal?.classList.add("hidden");
+        };
+
+        backdrop?.addEventListener("click", dismissPopup);
+        closeBtn?.addEventListener("click", dismissPopup);
+        laterBtn?.addEventListener("click", dismissPopup);
+
+        ignoreBtn?.addEventListener("click", async () => {
+            const st = await window.api.getUpdateState();
+            await window.api.ignoreUpdate(st?.version || "");
+            updatePromptDismissedSession = true;
+            updatePromptModal?.classList.add("hidden");
+            showToast(`Ignored update v${st?.version || ""}. You can re-enable it in Settings.`, "info");
+        });
+
+        actionBtn?.addEventListener("click", async () => {
+            const st = await window.api.getUpdateState();
+            if (st?.downloaded) {
+                try {
+                    await window.api.installUpdate();
+                } catch (e) {
+                    showToast("Install failed: " + e.message, "error");
+                }
+            } else {
+                try {
+                    await window.api.downloadUpdate();
+                } catch (e) {
+                    showToast("Update download failed: " + e.message, "error");
+                }
+            }
+        });
+    }
+    wireUpdatePromptModal();
 
     function renderUpdateUI(state) {
-        if (!state || !updateStatusText) return;
+        if (!state) return;
+        syncSettingsUpdateState(state, store.state.settings);
+
+        if (updatePromptModal && !updatePromptModal.classList.contains("hidden")) {
+            openUpdatePromptModal(state);
+        } else if (state.available && !state.ignored && !state.downloaded && !updatePromptDismissedSession) {
+            updatePromptDismissedSession = true;
+            openUpdatePromptModal(state);
+        }
+
+        if (!updateStatusText) return;
         if (state.checking) {
             updateStatusText.textContent = "Checking...";
             if (checkUpdatesBtn) checkUpdatesBtn.style.display = "none";
             if (downloadUpdateBtn) downloadUpdateBtn.style.display = "none";
             if (installUpdateBtn) installUpdateBtn.style.display = "none";
-        } else if (state.available) {
-            updateStatusText.textContent = `Update v${state.version} available`;
+        } else if (state.downloading) {
+            updateStatusText.textContent = `Downloading v${state.version} (${state.progress || 0}%)`;
             if (checkUpdatesBtn) checkUpdatesBtn.style.display = "none";
-            if (downloadUpdateBtn) downloadUpdateBtn.style.display = "";
+            if (downloadUpdateBtn) downloadUpdateBtn.style.display = "none";
             if (installUpdateBtn) installUpdateBtn.style.display = "none";
         } else if (state.downloaded) {
             updateStatusText.textContent = "Ready to install";
             if (checkUpdatesBtn) checkUpdatesBtn.style.display = "none";
             if (downloadUpdateBtn) downloadUpdateBtn.style.display = "none";
             if (installUpdateBtn) installUpdateBtn.style.display = "";
+        } else if (state.available && !state.ignored) {
+            updateStatusText.textContent = `Update v${state.version} available`;
+            if (checkUpdatesBtn) checkUpdatesBtn.style.display = "none";
+            if (downloadUpdateBtn) downloadUpdateBtn.style.display = "";
+            if (installUpdateBtn) installUpdateBtn.style.display = "none";
         } else {
             updateStatusText.textContent = state.currentVersion ? `Up to date (v${state.currentVersion})` : "Up to date";
             if (checkUpdatesBtn) checkUpdatesBtn.style.display = "";
@@ -1078,6 +1199,13 @@ document.addEventListener("DOMContentLoaded", async () => {
                     card.classList.remove("active-applied");
                 }
             });
+        });
+    }
+    if (window.api.onSyncComplete) {
+        window.api.onSyncComplete(async () => {
+            await store.refreshMetadata();
+            await store.loadWallpapers();
+            await store.updateWallpaperInfo();
         });
     }
     if (window.api.onAppError) {

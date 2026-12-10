@@ -46,8 +46,8 @@ export default function InteractiveTour() {
         {
           element: "#tour-showcase",
           popover: {
-            title: "🖼️ Curated 4K Wallpaper Showcase",
-            description: "Browse high-res wallpapers tagged by mood, resolution, and dominant RGB color palettes using Gemini 2.5 Flash.",
+            title: "🖼️ Selective 4K Cloud Showcase",
+            description: "Browse curated collections via instant thumbnails and selectively download 4K originals for any display orientation.",
             side: "top",
             align: "center",
           },

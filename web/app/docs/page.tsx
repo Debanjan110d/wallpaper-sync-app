@@ -22,17 +22,35 @@ export default function DocsPage() {
           Wallpaper Sync Documentation
         </h1>
         <p style={{ color: "var(--text-muted)", marginTop: "0.5rem", fontSize: "1.05rem" }}>
-          What is new in the latest release cycle (v5.2.1).
+          What is new in the latest release cycle (v6.0.0 — Tauri v2 + Rust Architecture).
         </p>
       </header>
 
       <main style={{ display: "flex", flexDirection: "column", gap: "2.5rem" }}>
         <section>
           <h2 style={{ fontSize: "1.5rem", fontWeight: 600, marginBottom: "1rem" }}>
-            🛡️ Orientation Safe Switch &amp; 16:9 Widescreen Engine
+            Personalized Onboarding &amp; Curated Starter Pack
           </h2>
           <p style={{ lineHeight: 1.6, color: "var(--foreground)", marginBottom: "1rem" }}>
-            Wallpaper Sync v5.2.1 features an automated Orientation Safe Switch located directly on the top header and in settings. It automatically inspects binary image headers across local wallpapers, detects any vertical/portrait scrapes or tilted EXIF headers, and normalizes them to 16:9 widescreen landscape with synchronized thumbnail regeneration.
+            Instead of downloading all 750+ 4K files on first run, Wallpaper Sync v6.0.0 opens with a visual style selector (Nature, Minimal, Anime, Cyberpunk, Space, and more) and pulls a curated starter pack configured remotely via <code>/api/starter-pack</code>. You can skip onboarding or change preferences anytime from Settings without creating an account.
+          </p>
+        </section>
+
+        <section>
+          <h2 style={{ fontSize: "1.5rem", fontWeight: 600, marginBottom: "1rem" }}>
+            Selective Cloud Browsing &amp; Centralized Download Manager
+          </h2>
+          <p style={{ lineHeight: 1.6, color: "var(--foreground)", marginBottom: "1rem" }}>
+            Browse every wallpaper in the cloud catalog via lightweight thumbnails (<code>thumb_url</code>) without downloading full 4K originals upfront. When you choose individual wallpapers, collections, categories, or bulk selections, a single shared Rust download manager queues transfers (concurrency 3, pause/resume/cancel/retry) with SHA-256 verification, atomic writes, and restart recovery.
+          </p>
+        </section>
+
+        <section>
+          <h2 style={{ fontSize: "1.5rem", fontWeight: 600, marginBottom: "1rem" }}>
+            Non-Destructive Multi-Monitor &amp; Screen Rotation Engine
+          </h2>
+          <p style={{ lineHeight: 1.6, color: "var(--foreground)", marginBottom: "1rem" }}>
+            Powered by Windows COM <code>IDesktopWallpaper</code>, the details drawer lets you target specific displays or all monitors, choose scaling modes (Fill, Fit, Span, Center, Stretch), and apply non-destructive <code>0°/90°/180°/270°</code> monitor orientation renders without mutating your source image files.
           </p>
         </section>
 
@@ -41,7 +59,7 @@ export default function DocsPage() {
             🎨 Hibernation-Aware Dynamic Ambient Hue System
           </h2>
           <p style={{ lineHeight: 1.6, color: "var(--foreground)", marginBottom: "1rem" }}>
-            Dominant colors are extracted from the active desktop wallpaper to dynamically theme application cards, borders, and ambient glows across both Dark and Light modes. When the application is minimized or sent to the system tray, it automatically hibernates background color routines, guaranteeing 0% idle CPU footprint.
+            Dominant colors are extracted from the active desktop wallpaper to dynamically theme application cards, borders, and ambient glows across both Dark and Light modes. When the application is minimized or sent to the system tray, it automatically hibernates background color routines.
           </p>
         </section>
 
@@ -107,7 +125,7 @@ export default function DocsPage() {
               <strong>Progress Bar Feedback:</strong> Real-time progress updates visible directly on the UI layout during file uploads.
             </li>
             <li>
-              <strong>Background Indexing workers:</strong> Triggers Gemini vision categorization and tags matching pipelines seamlessly on ingestion.
+              <strong>Metadata Overrides &amp; Audit Pipeline:</strong> Curated primary categories, quality scores, and bulk edits are stored alongside an append-only audit log (<code>/api/metadata-audit</code>) without destructive database migrations.
             </li>
           </ul>
         </section>
@@ -117,7 +135,7 @@ export default function DocsPage() {
             App Minimize & Credits
           </h2>
           <p style={{ lineHeight: 1.6, color: "var(--foreground)", marginBottom: "1rem" }}>
-            A new menu toggle button has been added next to the search bar. Clicking this button collapses the left navigation pane completely out of view, maximizing the available screen space for browsing wallpaper cards. The bottom of the sidebar also features project credit links pointing to creator resources.
+            A toggle button next to the search bar collapses the left navigation pane completely out of view, maximizing screen space for browsing wallpapers.
           </p>
         </section>
 
@@ -126,13 +144,13 @@ export default function DocsPage() {
             Ratings & Feedback
           </h2>
           <p style={{ lineHeight: 1.6, color: "var(--foreground)", marginBottom: "1rem" }}>
-            After changing your wallpaper 5 times, the client application will request a quick rating and comment. Reviews are submitted directly to the server and are plotted in the Web Portal dashboard analytics, helping administrators track app usage and stability.
+            After changing your wallpaper 5 times, the client application offers an optional rating prompt. Reviews are submitted to the portal analytics dashboard to help track stability.
           </p>
         </section>
       </main>
 
       <footer style={{ marginTop: "4rem", borderTop: "1px solid var(--border)", paddingTop: "1.5rem", textAlign: "center", fontSize: "0.85rem", color: "var(--text-muted)" }}>
-        Wallpaper Sync App - Core Version 5.2.1 - Designed by Debanjan Dutta
+        Wallpaper Sync App - Core Version 6.0.0 - Designed by Debanjan Dutta
       </footer>
     </div>
   );

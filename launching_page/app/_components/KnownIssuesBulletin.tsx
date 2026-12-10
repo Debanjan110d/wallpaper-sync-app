@@ -58,10 +58,10 @@ export default function KnownIssuesBulletin() {
                   textTransform: "uppercase",
                 }}
               >
-                <CheckCircle size={14} /> Resolved in v5.1.0
+                <CheckCircle size={14} /> Resolved in v6.0.0
               </span>
               <span style={{ fontSize: "0.85rem", color: "rgba(233, 238, 252, 0.6)" }}>
-                Updated for v5.1.0
+                Updated for v6.0.0
               </span>
             </div>
 

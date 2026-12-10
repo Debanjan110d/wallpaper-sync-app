@@ -1,65 +1,25 @@
-# Windows Code Signing & Smart App Control
+# Windows Code Signing & Tauri Updater Keys
 
-This document explains how to resolve issues with Windows Defender SmartScreen and Smart App Control (SAC) blocking the desktop application.
+This document explains how to sign the Tauri v2 Windows installer (NSIS / MSI) and auto-updater bundles.
 
-## The Blocking Problem
+## 1. Local Self-Signed Testing
 
-When you distribute or build an Electron app, Windows protects users from running untrusted software. If the application is **unsigned**, it has no digital reputation. 
+1. Create or import a local test certificate using `.\scripts\create-self-signed-cert.ps1` if testing signed executables locally on Windows Smart App Control.
+2. Build the local bundle via `npm run build` (`npx @tauri-apps/cli@^2 build`). Output installers are placed under `src-tauri\target\release\bundle\nsis\` and `msi\`.
 
-* **Smart App Control (SAC)** will immediately block the app because it blocks all unsigned executable files.
-* **Windows Defender SmartScreen** will display a blue "Windows protected your PC" warning.
+## 2. Tauri Auto-Updater Signing Keys
 
-## Solution for Local Development & Testing
+Tauri v2 verifies update packages cryptographically using Minisign Ed25519 keys:
 
-We have provided a helper PowerShell script to automate creating a self-signed Code Signing Certificate and trusting it locally on your computer.
-
-### Step-by-Step Local Trust Setup:
-
-1. Open a PowerShell console.
-2. Run the script:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\create-self-signed-cert.ps1
-   ```
-3. A browser/system dialog might prompt you to confirm adding the certificate to your "Root" trust store. Accept the prompt.
-4. The script generates `scripts/self-signed-cert.pfx` and imports it into your user certificates.
-   ```json
-   "win": {
-      "target": "nsis",
-      "icon": "icon.png",
-      "cscLink": "scripts/self-signed-cert.pfx",
-      "cscKeyPassword": "password"
-    }
-   ```
-5. Re-compile the application:
+1. Generate a signing keypair:
    ```bash
-   npm run dist
+   npx @tauri-apps/cli@^2 signer generate -w ~/.tauri/wallpaper-sync.key
    ```
-6. The compiled installer (`dist/Wallpaper Sync App Setup *.exe`) and output binary will be signed using the certificate. Since the certificate is trusted on your local computer, Windows Smart App Control will allow it to run without blocking.
+2. Put the **public key** into `src-tauri/tauri.conf.json` -> `plugins.updater.pubkey` when enabling signed OTA releases.
+3. Add GitHub Actions secrets for CI/CD releases:
+   - `TAURI_SIGNING_PRIVATE_KEY`
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
 
----
+## 3. Production Code Signing (OV / EV / Azure Trusted Signing)
 
-## Solution for Production & Public Distribution
-
-Self-signed certificates are **only trusted on machines where they have been manually imported**. For public releases, you must use one of the following methods:
-
-### Method 1: Purchase a Code Signing Certificate (Standard OV or EV)
-
-Purchase a certificate from a trusted Certificate Authority (CA) recognized by Microsoft (e.g., DigiCert, Sectigo, GlobalSign).
-
-1. **Standard OV (Organization Validation)**: Verifies your organization. It takes some downloads/runs on users' machines to build up trust/reputation with SmartScreen.
-2. **EV (Extended Validation)**: Requires stricter verification. Builds instant reputation and bypasses SmartScreen warnings immediately.
-
-To sign with your official certificate, update `package.json` to point to your certificate, or set the environment variables during build:
-```bash
-# Windows command line (PowerShell)
-$env:CSC_LINK="path/to/official-cert.pfx"
-$env:CSC_KEY_PASSWORD="your-passphrase"
-npm run dist
-```
-
-### Method 2: Distribute via the Microsoft Store
-
-If you package your Electron application as an `.appx` or `.msix` and publish it through the Microsoft Store:
-* Microsoft signs the application for you.
-* It passes all Smart App Control and Windows SmartScreen security checks automatically because the Store is globally trusted.
-* Updates are handled automatically by the operating system.
+For public Windows distribution without SmartScreen warnings, configure Windows Authenticode signing (`signCommand` in `tauri.conf.json` or EV certificate / Azure Trusted Signing in CI).

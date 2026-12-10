@@ -23,7 +23,7 @@ export default function BugReportModal({ isOpen, onClose }: BugReportModalProps)
   const issueTemplateMarkdown = `### Bug Report: ${title || "Issue with " + category}
 **Category:** ${category}
 **Operating System:** ${windowsVersion}
-**App Version:** v5.2.1
+**App Version:** v6.0.0
 
 #### Description:
 ${description || "No description provided."}

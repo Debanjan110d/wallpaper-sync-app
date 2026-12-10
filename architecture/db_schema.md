@@ -148,15 +148,13 @@ Normalized search tags.
 * `slug` (text, Unique): Slugified string used for case-insensitive lookup.
 * `created_at` (timestamp with time zone): Creation timestamp.
 
----
+### 3. `reviews` Storage Blobs & v6.0.0 CloudStore Extensions
+To preserve existing database table schemas and UUIDs with zero downtime, v6.0.0 stores curated overrides, audit logs, and starter-pack manifests in Supabase Storage (`reviews` bucket) via `web/utils/cloudStore.ts`:
+* `metadata_overrides.json`: Per-wallpaper overrides (`primary_category`, `orientation`, `quality`, `quality_score`).
+* `starter_pack.json`: Remotely configurable onboarding pack rules (`universal_limit`, `per_category_limit`, `max_total`, `universal_hashes`, category quotas).
+* `metadata_audit_log.json`: Resumable append-only audit log tracking bulk metadata changes.
+* `remote_config.json` & `broadcasts.json`: OTA banners, seasonal themes, and push broadcasts.
 
-## Status State Machine
-
-```text
-  [ Uploaded ] ────► [ Pending AI ] ────► [ Indexed ] ────► [ Published ]
-(Created record)     (Analysis starts)   (AI completed)   (Admin approved/sync)
-```
-- **`uploaded`**: Initial status when wallpaper record is created via upload.
-- **`pending_ai`**: Assigned when background AI analysis begins.
-- **`indexed`**: AI finishes parsing. Metadata and tags are mapped and ready for moderator preview.
-- **`published`**: Approved by admin. Wallpaper is visible in the desktop app client sync pool.
+## Provider Abstraction & Status Notes
+- `/api/wallpapers` emits provider-independent references (`storage_provider`, `object_key`, `content_hash`, `file_size`, `media_type`, `thumb_url`, `primary_category`, `quality_score`) so clients are decoupled from any single CDN/bucket host.
+- Automated AI indexing (`pending_ai` / `indexed`) has been retired in favor of deterministic category inference plus manual admin curation.

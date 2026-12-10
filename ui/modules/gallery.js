@@ -1,6 +1,6 @@
 // Gallery lists, grids, filter UI and lightbox viewer components
 import { store } from "../store.js";
-import { toFileUrl, fuzzyMatch, showToast, updateNavButtonsVisibility } from "./utils.js";
+import { resolveWallpaperSrc, fuzzyMatch, showToast, updateNavButtonsVisibility } from "./utils.js";
 import { openDetailDrawer } from "./drawer.js";
 import { getActiveThemePalette } from "./controlPanel.js";
 
@@ -76,30 +76,102 @@ export function resetFiltersUI() {
     store.state.selectedTagFilters = [];
     store.state.showFavoritesOnly = false;
     store.state.showLibraryOnly = false;
-    
+    store.state.downloadStatusFilter = "";
+    store.state.isMultiDownloadMode = false;
+    if (store.state.selectedDownloadHashes) store.state.selectedDownloadHashes.clear();
+
     // Reset quick tag pills active state
     document.querySelectorAll("#quickTagsList .quick-tag-pill").forEach(p => p.classList.remove("active"));
-    
+
     // Reset native dropdowns
+    const categoryFilter = document.getElementById("categoryFilter");
     const colFilter = document.getElementById("colFilter");
     const tagFilter = document.getElementById("tagFilter");
+    const downloadStateFilter = document.getElementById("downloadStateFilter");
+    const toggleBulkBtn = document.getElementById("toggleBulkSelectBtn");
     const globalSearchInput = document.getElementById("globalSearchInput");
+    if (categoryFilter) categoryFilter.value = "";
     if (colFilter) colFilter.value = "";
     if (tagFilter) tagFilter.value = "";
+    if (downloadStateFilter) downloadStateFilter.value = "";
+    if (toggleBulkBtn) toggleBulkBtn.textContent = "Select Multiple";
     if (globalSearchInput) globalSearchInput.value = "";
 
     // Reset active selected collection cards
     document.querySelectorAll(".category-card").forEach(c => c.classList.remove("active-selected"));
 }
 
-// 1. Populate Collection and Tag filters + Search Quick Tags
+function wireCatalogActionControls() {
+    const categoryFilter = document.getElementById("categoryFilter");
+    const downloadStateFilter = document.getElementById("downloadStateFilter");
+    const downloadFilteredBtn = document.getElementById("downloadFilteredBtn");
+    const toggleBulkBtn = document.getElementById("toggleBulkSelectBtn");
+
+    if (categoryFilter && !categoryFilter.dataset.wired) {
+        categoryFilter.dataset.wired = "true";
+        categoryFilter.addEventListener("change", () => renderCatalog());
+    }
+    if (downloadStateFilter && !downloadStateFilter.dataset.wired) {
+        downloadStateFilter.dataset.wired = "true";
+        downloadStateFilter.addEventListener("change", () => {
+            store.state.downloadStatusFilter = downloadStateFilter.value;
+            renderCatalog();
+        });
+    }
+    if (toggleBulkBtn && !toggleBulkBtn.dataset.wired) {
+        toggleBulkBtn.dataset.wired = "true";
+        toggleBulkBtn.addEventListener("click", () => {
+            store.state.isMultiDownloadMode = !store.state.isMultiDownloadMode;
+            if (!store.state.isMultiDownloadMode && store.state.selectedDownloadHashes) {
+                store.state.selectedDownloadHashes.clear();
+            }
+            toggleBulkBtn.textContent = store.state.isMultiDownloadMode ? "Done Selecting" : "Select Multiple";
+            renderCatalog();
+        });
+    }
+    if (downloadFilteredBtn && !downloadFilteredBtn.dataset.wired) {
+        downloadFilteredBtn.dataset.wired = "true";
+        downloadFilteredBtn.addEventListener("click", async () => {
+            const colId = document.getElementById("colFilter")?.value || "";
+            const catVal = document.getElementById("categoryFilter")?.value || "";
+            if (colId && window.api.enqueueCollection) {
+                const count = await window.api.enqueueCollection(Number(colId));
+                showToast(count > 0 ? `Queued ${count} collection wallpaper(s) for download` : "All wallpapers in this collection are already offline.", "info");
+                return;
+            }
+            if (catVal && window.api.enqueueCategory) {
+                const count = await window.api.enqueueCategory(catVal);
+                showToast(count > 0 ? `Queued ${count} ${catVal} wallpaper(s) for download` : `All ${catVal} wallpapers are already offline.`, "info");
+                return;
+            }
+            showToast("Select a Category or Collection filter first to batch download it.", "info");
+        });
+    }
+}
+
+// 1. Populate Category, Collection and Tag filters + Search Quick Tags
 export function populateFiltersAndDropdowns() {
+    const categoryFilter = document.getElementById("categoryFilter");
     const colFilter = document.getElementById("colFilter");
     const tagFilter = document.getElementById("tagFilter");
     if (!colFilter || !tagFilter) return;
 
+    const activeCatFilter = categoryFilter ? categoryFilter.value : "";
     const activeColFilter = colFilter.value;
     const activeTagFilter = tagFilter.value;
+
+    if (categoryFilter) {
+        categoryFilter.innerHTML = '<option value="">All Categories</option>';
+        const categories = Array.from(new Set(
+            (store.state.currentImages || [])
+                .map(i => i.primaryCategory)
+                .filter(Boolean)
+        )).sort();
+        categories.forEach(cat => {
+            categoryFilter.innerHTML += `<option value="${cat}">${cat}</option>`;
+        });
+        categoryFilter.value = activeCatFilter;
+    }
 
     // Clear dropdown filters
     colFilter.innerHTML = '<option value="">All Collections</option>';
@@ -108,7 +180,7 @@ export function populateFiltersAndDropdowns() {
     const localMetadata = store.state.localMetadata;
 
     // Populate tags dropdown
-    localMetadata.tags.forEach(tag => {
+    (localMetadata.tags || []).forEach(tag => {
         tagFilter.innerHTML += `<option value="${tag.id}">${tag.name}</option>`;
     });
 
@@ -120,6 +192,8 @@ export function populateFiltersAndDropdowns() {
 
     // Populate collections dropdown
     updateCollectionsDropdowns(activeColFilter);
+
+    wireCatalogActionControls();
 
     // Initialize All Collections Explorer modal & Search Auto-Suggest
     initAllCollectionsModal();
@@ -204,7 +278,7 @@ function getCollectionStatsMap() {
             if (colMap[colId]) {
                 colMap[colId].count++;
                 if (!colMap[colId].cover) {
-                    colMap[colId].cover = toFileUrl(img.thumbPath || img.path);
+                    colMap[colId].cover = resolveWallpaperSrc(img, false);
                 }
             }
         });
@@ -498,43 +572,19 @@ export function renderRecentlyAdded() {
         const card = document.createElement("div");
         card.className = "horizontal-card";
         card.title = img.filename;
+        const previewSrc = resolveWallpaperSrc(img, false);
+        const isOffline = img.downloadState === "available_offline" || !!img.path;
+        const finalSrc = isOffline ? `${previewSrc}${cacheBuster}` : previewSrc;
         card.innerHTML = `
-            <img src="${toFileUrl(img.thumbPath || img.path)}${cacheBuster}" class="horizontal-card-img" alt="${img.filename}" draggable="false" loading="lazy" decoding="async" />
-            <button class="card-rotate-btn" type="button" title="Rotate 90° Clockwise">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23 4 23 10 17 10"></polyline>
-                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                </svg>
-            </button>
+            <img src="${finalSrc}" class="horizontal-card-img" alt="${img.filename}" draggable="false" loading="lazy" decoding="async" />
             <button class="card-fav-btn ${isFav ? 'active' : ''}" type="button" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">
                 ${isFav ? '❤️' : '♡'}
             </button>
             <div class="horizontal-card-overlay">
                 <div class="horizontal-card-title">${friendlyName}</div>
-                <div class="horizontal-card-meta">${colNames || "Original"}</div>
+                <div class="horizontal-card-meta">${colNames || img.primaryCategory || "Featured"}</div>
             </div>
         `;
-
-        const rotateBtn = card.querySelector(".card-rotate-btn");
-        if (rotateBtn) {
-            rotateBtn.addEventListener("click", async (e) => {
-                e.stopPropagation();
-                rotateBtn.disabled = true;
-                try {
-                    const res = await window.api.rotateWallpaper(img.path, 90);
-                    if (res && res.success) {
-                        const newUrl = toFileUrl(img.path) + `?t=${Date.now()}`;
-                        const cardImg = card.querySelector(".horizontal-card-img");
-                        if (cardImg) cardImg.src = newUrl;
-                        showToast("Wallpaper rotated 90°", "success");
-                    }
-                } catch {
-                    showToast("Failed to rotate wallpaper", "error");
-                } finally {
-                    rotateBtn.disabled = false;
-                }
-            });
-        }
 
         const favBtn = card.querySelector(".card-fav-btn");
         if (favBtn) {
@@ -610,43 +660,19 @@ export function renderRandomDiscoveries() {
         const card = document.createElement("div");
         card.className = "horizontal-card";
         card.title = img.filename;
+        const previewSrc = resolveWallpaperSrc(img, false);
+        const isOffline = img.downloadState === "available_offline" || !!img.path;
+        const finalSrc = isOffline ? `${previewSrc}${cacheBuster}` : previewSrc;
         card.innerHTML = `
-            <img src="${toFileUrl(img.thumbPath || img.path)}${cacheBuster}" class="horizontal-card-img" alt="${img.filename}" draggable="false" loading="lazy" decoding="async" />
-            <button class="card-rotate-btn" type="button" title="Rotate 90° Clockwise">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23 4 23 10 17 10"></polyline>
-                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                </svg>
-            </button>
+            <img src="${finalSrc}" class="horizontal-card-img" alt="${img.filename}" draggable="false" loading="lazy" decoding="async" />
             <button class="card-fav-btn ${isFav ? 'active' : ''}" type="button" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">
                 ${isFav ? '❤️' : '♡'}
             </button>
             <div class="horizontal-card-overlay">
                 <div class="horizontal-card-title">${friendlyName}</div>
-                <div class="horizontal-card-meta">${colNames || "Original"}</div>
+                <div class="horizontal-card-meta">${colNames || img.primaryCategory || "Featured"}</div>
             </div>
         `;
-
-        const rotateBtn = card.querySelector(".card-rotate-btn");
-        if (rotateBtn) {
-            rotateBtn.addEventListener("click", async (e) => {
-                e.stopPropagation();
-                rotateBtn.disabled = true;
-                try {
-                    const res = await window.api.rotateWallpaper(img.path, 90);
-                    if (res && res.success) {
-                        const newUrl = toFileUrl(img.path) + `?t=${Date.now()}`;
-                        const cardImg = card.querySelector(".horizontal-card-img");
-                        if (cardImg) cardImg.src = newUrl;
-                        showToast("Wallpaper rotated 90°", "success");
-                    }
-                } catch {
-                    showToast("Failed to rotate wallpaper", "error");
-                } finally {
-                    rotateBtn.disabled = false;
-                }
-            });
-        }
 
         const favBtn = card.querySelector(".card-fav-btn");
         if (favBtn) {
@@ -686,15 +712,19 @@ export function renderCatalog() {
     gallery.innerHTML = "";
 
     const globalSearchInput = document.getElementById("globalSearchInput");
+    const categoryFilter = document.getElementById("categoryFilter");
     const colFilter = document.getElementById("colFilter");
     const tagFilter = document.getElementById("tagFilter");
+    const downloadStateFilter = document.getElementById("downloadStateFilter");
     const headerBackBtn = document.getElementById("headerBackBtn");
 
     const query = (globalSearchInput?.value || "").toLowerCase().trim();
+    const catFilterVal = categoryFilter?.value || "";
     const colFilterId = colFilter?.value || "";
     const tagFilterId = tagFilter?.value || "";
+    const statusFilterVal = downloadStateFilter?.value || store.state.downloadStatusFilter || "";
 
-    const isSearching = !!query || !!colFilterId || !!tagFilterId || !!store.state.selectedColorFilter || (store.state.selectedTagFilters && store.state.selectedTagFilters.length > 0) || store.state.showFavoritesOnly || store.state.showLibraryOnly;
+    const isSearching = !!query || !!catFilterVal || !!colFilterId || !!tagFilterId || !!statusFilterVal || !!store.state.selectedColorFilter || (store.state.selectedTagFilters && store.state.selectedTagFilters.length > 0) || store.state.showFavoritesOnly || store.state.showLibraryOnly;
     const sliderSect = document.getElementById("heroSliderSection");
     const addedSect = document.getElementById("recentlyAddedSection");
     const catSect = document.getElementById("categoriesSection");
@@ -716,33 +746,54 @@ export function renderCatalog() {
         } else if (store.state.showFavoritesOnly) {
             catalogTitle.innerText = `Favorite Wallpapers (${store.state.selectedSet.size})`;
         } else if (store.state.showLibraryOnly) {
-            catalogTitle.innerText = `Local Library (${(store.state.currentImages || []).length})`;
+            const offlineCount = (store.state.currentImages || []).filter(i => i.downloadState === "available_offline" || !!i.path).length;
+            catalogTitle.innerText = `Offline Library (${offlineCount})`;
+        } else if (catFilterVal) {
+            catalogTitle.innerText = `Category: ${catFilterVal}`;
         } else if (colFilterId) {
-            const col = store.state.localMetadata.collections.find(c => String(c.id) === String(colFilterId));
+            const col = store.state.collectionsById.get(Number(colFilterId))
+                || (store.state.localMetadata.collections || []).find(c => String(c.id) === String(colFilterId));
             catalogTitle.innerText = col ? `Collection: ${col.name}` : "Explore Wallpapers";
         } else if (tagFilterId) {
-            const tag = store.state.localMetadata.tags.find(t => String(t.id) === String(tagFilterId));
+            const tag = store.state.tagsById.get(Number(tagFilterId))
+                || (store.state.localMetadata.tags || []).find(t => String(t.id) === String(tagFilterId));
             catalogTitle.innerText = tag ? `Tag: ${tag.name}` : "Explore Wallpapers";
+        } else if (statusFilterVal) {
+            const statusLabels = {
+                available_offline: "Offline Ready",
+                cloud_only: "Cloud Only",
+                downloading: "Downloading",
+                download_failed: "Download Failed",
+            };
+            catalogTitle.innerText = `Filter: ${statusLabels[statusFilterVal] || statusFilterVal}`;
         } else if (store.state.selectedColorFilter) {
             catalogTitle.innerText = `Color: ${store.state.selectedColorFilter}`;
         } else if (store.state.selectedTagFilters && store.state.selectedTagFilters.length > 0) {
-            const tagNames = store.state.selectedTagFilters.map(id => store.state.localMetadata.tags.find(t => t.id === id)?.name || "").filter(Boolean);
+            const tagNames = store.state.selectedTagFilters.map(id => store.state.tagsById.get(Number(id))?.name || "").filter(Boolean);
             catalogTitle.innerText = `Tags: ${tagNames.join(", ")}`;
         } else {
             catalogTitle.innerText = "Explore All Wallpapers";
         }
     }
 
-    // Scored & Ranked Search Matching Engine
+    // Scored & Ranked Search Matching Engine (O(1) Map lookups)
     const scoredItems = (store.state.currentImages || []).map(img => {
-        const hash = img.filename.split(".")[0];
+        const hash = img.hash || img.filename.split(".")[0];
         const meta = store.state.localMetadata.wallpaper_metadata[hash] || {};
         const collectionIds = Array.isArray(meta.collection_ids) ? meta.collection_ids : (meta.collection_id ? [meta.collection_id] : []);
-        const wtags = meta.tags ? store.state.localMetadata.tags.filter(t => meta.tags.includes(t.id)) : [];
-        const matchedCols = store.state.localMetadata.collections.filter(c => collectionIds.includes(Number(c.id)));
+        const wtags = Array.isArray(meta.tags)
+            ? meta.tags.map(id => store.state.tagsById.get(Number(id))).filter(Boolean)
+            : [];
+        const matchedCols = collectionIds.map(id => store.state.collectionsById.get(Number(id))).filter(Boolean);
+        const dlState = img.downloadState || (img.path ? "available_offline" : "cloud_only");
+        const isOffline = dlState === "available_offline";
+        const primaryCat = img.primaryCategory || meta.primary_category || "";
 
-        // Mandatory dropdown filters
+        // Mandatory dropdown & tab filters
         if (store.state.showFavoritesOnly && !isWallpaperFavorite(img)) return null;
+        if (store.state.showLibraryOnly && !isOffline) return null;
+        if (catFilterVal && primaryCat.toLowerCase() !== catFilterVal.toLowerCase()) return null;
+        if (statusFilterVal && dlState !== statusFilterVal) return null;
         if (colFilterId && !collectionIds.some(id => String(id) === String(colFilterId))) return null;
         if (tagFilterId && (!meta.tags || !meta.tags.includes(Number(tagFilterId)))) return null;
         if (store.state.selectedTagFilters && store.state.selectedTagFilters.length > 0) {
@@ -827,7 +878,9 @@ export function renderCatalog() {
             const img = document.createElement("img");
             img.className = "card-img";
             const cacheBuster = imgData.mtimeMs ? `?v=${imgData.mtimeMs}` : "";
-            img.src = toFileUrl(imgData.thumbPath || imgData.path) + cacheBuster;
+            const previewSrc = resolveWallpaperSrc(imgData, false);
+            const isCardOffline = imgData.downloadState === "available_offline" || !!imgData.path;
+            img.src = isCardOffline ? (previewSrc + cacheBuster) : previewSrc;
             img.alt = imgData.filename;
             img.loading = "lazy";
             img.decoding = "async";
@@ -870,39 +923,44 @@ export function renderCatalog() {
                 });
                 card.appendChild(favBtn);
 
-                const rotateBtn = document.createElement("button");
-                rotateBtn.className = "card-rotate-btn";
-                rotateBtn.type = "button";
-                rotateBtn.title = "Rotate 90° Clockwise";
-                rotateBtn.innerHTML = `
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="23 4 23 10 17 10"></polyline>
-                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                    </svg>
-                `;
-                rotateBtn.addEventListener("click", async (e) => {
-                    e.stopPropagation();
-                    rotateBtn.disabled = true;
-                    try {
-                        const res = await window.api.rotateWallpaper(imgData.path, 90);
-                        if (res && res.success) {
-                            const cacheBuster = `?t=${Date.now()}`;
-                            const newUrl = toFileUrl(imgData.path) + cacheBuster;
-                            img.src = newUrl;
+                const itemHash = imgData.hash || imgData.filename.split(".")[0];
+                const dlState = imgData.downloadState || (imgData.path ? "available_offline" : "cloud_only");
 
-                            // Update active wallpaper card & ambient hue if this card is currently set
-                            if (store.state.settings && store.state.settings.activeWallpaper === imgData.path) {
-                                import("./controlPanel.js").then(m => m.updateNowPlayingCard(imgData));
-                            }
-                            showToast("Wallpaper rotated 90°", "success");
+                if (store.state.isMultiDownloadMode) {
+                    const cb = document.createElement("input");
+                    cb.type = "checkbox";
+                    cb.className = "card-bulk-checkbox";
+                    cb.checked = store.state.selectedDownloadHashes.has(itemHash);
+                    cb.title = "Select for batch download";
+                    cb.addEventListener("click", (e) => e.stopPropagation());
+                    cb.addEventListener("change", () => {
+                        if (cb.checked) store.state.selectedDownloadHashes.add(itemHash);
+                        else store.state.selectedDownloadHashes.delete(itemHash);
+                        updateBulkDownloadBar();
+                    });
+                    card.appendChild(cb);
+                } else if (dlState !== "available_offline") {
+                    const statusBadge = document.createElement("span");
+                    statusBadge.className = `card-status-badge ${dlState}`;
+                    statusBadge.textContent = dlState === "downloading" ? "Downloading" : (dlState === "download_failed" ? "Retry" : "Cloud");
+                    card.appendChild(statusBadge);
+
+                    const dlBtn = document.createElement("button");
+                    dlBtn.className = "card-download-btn";
+                    dlBtn.type = "button";
+                    dlBtn.title = dlState === "download_failed" ? "Retry 4K download" : "Download 4K original";
+                    dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+                    dlBtn.addEventListener("click", async (e) => {
+                        e.stopPropagation();
+                        dlBtn.disabled = true;
+                        statusBadge.className = "card-status-badge downloading";
+                        statusBadge.textContent = "Queued";
+                        if (window.api.enqueueWallpapers) {
+                            await window.api.enqueueWallpapers([itemHash]);
                         }
-                    } catch (err) {
-                        showToast("Failed to rotate wallpaper", "error");
-                    } finally {
-                        rotateBtn.disabled = false;
-                    }
-                });
-                card.appendChild(rotateBtn);
+                    });
+                    card.appendChild(dlBtn);
+                }
             }
 
             const hash = imgData.filename.split(".")[0];
@@ -1036,7 +1094,7 @@ export function showLightboxAt(index) {
     if (!lightboxImage || currentImages.length === 0) return;
     const safeIndex = Math.max(0, Math.min(currentImages.length - 1, Number(index) || 0));
     store.state.lightboxIndex = safeIndex;
-    lightboxImage.src = toFileUrl(currentImages[safeIndex].path);
+    lightboxImage.src = resolveWallpaperSrc(currentImages[safeIndex], false);
     updateLightboxNavState();
 }
 
@@ -1215,9 +1273,14 @@ export function initSearchAutoSuggest() {
     if (!searchInput.dataset.wired) {
         searchInput.dataset.wired = "true";
 
+        let searchDebounceTimer = null;
         searchInput.addEventListener("input", (e) => {
-            renderSuggestions(e.target.value);
-            renderCatalog();
+            const val = e.target.value;
+            if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+            searchDebounceTimer = setTimeout(() => {
+                renderSuggestions(val);
+                renderCatalog();
+            }, 130);
         });
 
         searchInput.addEventListener("focus", (e) => {
@@ -1279,82 +1342,45 @@ export function initSearchAutoSuggest() {
     });
 }
 
-// 1-Click Batch Sideways Wallpaper Auto-Fix Banner
-export async function initBatchFixBanner() {
-    const banner = document.getElementById("batchFixBanner");
-    const fixBtn = document.getElementById("batchFixActionBtn");
-    const btnLabel = document.getElementById("batchFixBtnLabel");
-    const dismissBtn = document.getElementById("batchFixDismissBtn");
-    const titleEl = document.getElementById("batchFixTitle");
-    const descEl = document.getElementById("batchFixDesc");
+function updateBulkDownloadBar() {
+    let bar = document.getElementById("bulkDownloadBar");
+    const gallery = document.getElementById("gallery");
+    if (!gallery) return;
+    const count = store.state.selectedDownloadHashes ? store.state.selectedDownloadHashes.size : 0;
 
-    if (!banner || !fixBtn) return;
-
-    if (sessionStorage.getItem("ws_batch_fix_dismissed") === "1") {
-        banner.classList.add("hidden");
+    if (!store.state.isMultiDownloadMode || count === 0) {
+        if (bar) bar.remove();
         return;
     }
 
-    try {
-        if (window.api && window.api.getSidewaysWallpapers) {
-            const info = await window.api.getSidewaysWallpapers();
-            if (info && info.count > 0) {
-                if (titleEl) titleEl.textContent = `${info.count} Sideways Wallpapers Detected`;
-                if (descEl) descEl.textContent = `Found ${info.count} wallpapers requiring normalization. Orientation Safe Switch auto-normalizes all to 16:9 widescreen in one click.`;
-                banner.classList.remove("hidden");
-            } else {
-                banner.classList.add("hidden");
-            }
+    if (!bar) {
+        bar = document.createElement("div");
+        bar.id = "bulkDownloadBar";
+        bar.className = "bulk-download-bar";
+        gallery.parentElement?.appendChild(bar);
+    }
+
+    bar.innerHTML = `
+        <span>${count} wallpaper(s) selected</span>
+        <div style="display:flex; gap:8px;">
+            <button id="bulkClearBtn" class="dq-btn dq-btn-muted" type="button">Clear</button>
+            <button id="bulkDownloadStartBtn" class="primary-btn" type="button" style="padding:7px 14px; font-size:12.5px;">Download Selected (${count})</button>
+        </div>
+    `;
+    bar.querySelector("#bulkClearBtn")?.addEventListener("click", () => {
+        store.state.selectedDownloadHashes.clear();
+        renderCatalog();
+    });
+    bar.querySelector("#bulkDownloadStartBtn")?.addEventListener("click", async () => {
+        const hashes = Array.from(store.state.selectedDownloadHashes);
+        if (hashes.length > 0 && window.api.enqueueWallpapers) {
+            await window.api.enqueueWallpapers(hashes);
+            showToast(`Queued ${hashes.length} selected wallpaper(s) for download`, "info");
         }
-    } catch (err) {
-        console.warn("Failed to check sideways wallpapers:", err);
-    }
-
-    if (dismissBtn && !dismissBtn.dataset.wired) {
-        dismissBtn.dataset.wired = "true";
-        dismissBtn.addEventListener("click", () => {
-            banner.classList.add("hidden");
-            sessionStorage.setItem("ws_batch_fix_dismissed", "1");
-        });
-    }
-
-    if (fixBtn && !fixBtn.dataset.wired) {
-        fixBtn.dataset.wired = "true";
-        fixBtn.addEventListener("click", async () => {
-            fixBtn.disabled = true;
-            if (btnLabel) btnLabel.textContent = "⏳ Preparing...";
-
-            let unsubProgress = null;
-            if (window.api.onBatchFixProgress) {
-                unsubProgress = window.api.onBatchFixProgress(({ current, total, percent }) => {
-                    if (btnLabel) btnLabel.textContent = `⏳ Rotating ${current}/${total} (${percent}%)...`;
-                });
-            }
-
-            try {
-                const res = await window.api.batchFixWallpapers();
-                if (res && res.success) {
-                    showToast(`Safe Switch: Successfully normalized ${res.count} wallpapers to 16:9 widescreen!`, "success");
-                    banner.classList.add("hidden");
-                    sessionStorage.setItem("ws_batch_fix_dismissed", "1");
-
-                    // Reload wallpapers & re-render gallery
-                    await store.loadWallpapers();
-                    renderCatalog();
-                    renderRecentlyAdded();
-                    renderRandomDiscoveries();
-
-                    // Refresh Now Playing card if needed
-                    import("./controlPanel.js").then(m => m.updateNowPlayingCard());
-                } else {
-                    showToast("Failed to normalize wallpapers: " + (res?.message || "Unknown error"), "error");
-                }
-            } catch (err) {
-                showToast("Error during Safe Switch normalization: " + err.message, "error");
-            } finally {
-                fixBtn.disabled = false;
-                if (btnLabel) btnLabel.textContent = "⚡ Auto-Normalize All to 16:9 Widescreen";
-            }
-        });
-    }
+        store.state.selectedDownloadHashes.clear();
+        store.state.isMultiDownloadMode = false;
+        const toggleBulkBtn = document.getElementById("toggleBulkSelectBtn");
+        if (toggleBulkBtn) toggleBulkBtn.textContent = "Select Multiple";
+        renderCatalog();
+    });
 }

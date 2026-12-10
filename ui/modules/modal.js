@@ -236,8 +236,50 @@ export async function syncSettingsModalValues() {
             const dateStr = new Date(settings.lastSyncDate).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
             lastSyncLabel.textContent = `Last sync: ${dateStr}`;
         }
+
+        if (window.api.getUpdateState) {
+            const st = await window.api.getUpdateState();
+            syncSettingsUpdateState(st, settings);
+        }
     } catch (err) {
         console.warn("[Settings] Error loading settings values:", err);
+    }
+}
+
+export function syncSettingsUpdateState(st, settings = null) {
+    const titleEl = document.getElementById("settingUpdateTitle");
+    const statusEl = document.getElementById("settingUpdateStatusLabel");
+    const checkBtn = document.getElementById("settingCheckUpdatesBtn");
+    const dlBtn = document.getElementById("settingDownloadUpdateBtn");
+    const installBtn = document.getElementById("settingInstallUpdateBtn");
+    const resetIgnoredBtn = document.getElementById("settingResetIgnoredUpdateBtn");
+    if (!titleEl || !statusEl || !st) return;
+
+    titleEl.textContent = `Wallpaper Sync v${st.currentVersion || "6.0.0"}`;
+    dlBtn?.classList.add("hidden");
+    installBtn?.classList.add("hidden");
+    resetIgnoredBtn?.classList.add("hidden");
+    if (checkBtn) checkBtn.disabled = !!st.checking;
+
+    if (st.checking) {
+        statusEl.textContent = "Checking GitHub releases for updates...";
+    } else if (st.downloading) {
+        statusEl.textContent = `Downloading v${st.version || ""} installer (${st.progress || 0}%)...`;
+    } else if (st.downloaded) {
+        statusEl.textContent = `Update v${st.version} downloaded and ready to install.`;
+        installBtn?.classList.remove("hidden");
+    } else if (st.available) {
+        if (st.ignored || (settings?.ignoredUpdateVersion && settings.ignoredUpdateVersion === st.version)) {
+            statusEl.textContent = `Update v${st.version} available (currently ignored).`;
+            resetIgnoredBtn?.classList.remove("hidden");
+        } else {
+            statusEl.textContent = `New release v${st.version} is available!`;
+            dlBtn?.classList.remove("hidden");
+        }
+    } else if (st.error) {
+        statusEl.textContent = `Update check error: ${st.error}`;
+    } else {
+        statusEl.textContent = "You are running the latest version.";
     }
 }
 
@@ -339,52 +381,44 @@ export function initSettingsModal() {
         });
     }
 
-    const batchFixSettingsBtn = document.getElementById("settingBatchFixRotationsBtn");
-    const topSafeSwitchBtn = document.getElementById("btnSafeOrientationSwitch");
+    const editInterestsBtn = document.getElementById("settingEditInterestsBtn");
+    const repairOrientationsBtn = document.getElementById("settingRepairOrientationsBtn");
 
-    async function handleSafeSwitch(btn) {
-        if (!btn) return;
-        btn.disabled = true;
-        const originalHtml = btn.innerHTML;
-        btn.innerHTML = `<span>⏳ Checking orientations...</span>`;
-        try {
-            const info = await window.api.getSidewaysWallpapers();
-            if (!info || info.count === 0) {
-                showToast("All wallpapers are already 16:9 widescreen!", "success");
-                btn.innerHTML = originalHtml;
-                btn.disabled = false;
-                return;
-            }
-            btn.innerHTML = `<span>⏳ Normalizing ${info.count} wallpapers...</span>`;
-            window.api.onBatchFixProgress(({ current, total, percent }) => {
-                btn.innerHTML = `<span>⏳ Normalizing ${current}/${total} (${percent}%)...</span>`;
-            });
-            const res = await window.api.batchFixWallpapers();
-            if (res && res.success) {
-                showToast(`Safe Switch: Successfully normalized ${res.count} wallpapers to 16:9 widescreen!`, "success");
-                await store.loadWallpapers();
-                const gallery = await import("./gallery.js");
-                gallery.renderCatalog();
-                gallery.renderRecentlyAdded();
-                gallery.renderRandomDiscoveries();
-                const banner = document.getElementById("batchFixBanner");
-                if (banner) banner.classList.add("hidden");
-            } else {
-                showToast("Failed to normalize wallpapers", "error");
-            }
-        } catch (err) {
-            showToast("Error during Safe Switch: " + err.message, "error");
-        } finally {
-            btn.innerHTML = originalHtml;
-            btn.disabled = false;
-        }
+    if (editInterestsBtn) {
+        editInterestsBtn.addEventListener("click", async () => {
+            closeSettingsModal();
+            const onboarding = await import("./onboarding.js");
+            onboarding.openOnboardingModal(true);
+        });
     }
 
-    if (batchFixSettingsBtn) {
-        batchFixSettingsBtn.addEventListener("click", () => handleSafeSwitch(batchFixSettingsBtn));
-    }
-    if (topSafeSwitchBtn) {
-        topSafeSwitchBtn.addEventListener("click", () => handleSafeSwitch(topSafeSwitchBtn));
+    if (repairOrientationsBtn) {
+        repairOrientationsBtn.addEventListener("click", async () => {
+            repairOrientationsBtn.disabled = true;
+            const origText = repairOrientationsBtn.innerHTML;
+            repairOrientationsBtn.innerHTML = "<span>Repairing sideways local wallpapers...</span>";
+            try {
+                const res = await window.api.repairLibraryOrientations();
+                if (res && res.success) {
+                    showToast(
+                        res.repaired > 0
+                            ? `Repaired ${res.repaired} sideways wallpaper(s) (${res.skipped} already valid).`
+                            : "All offline wallpapers are already correctly oriented.",
+                        "success"
+                    );
+                    if (res.repaired > 0) {
+                        await store.loadWallpapers();
+                    }
+                } else {
+                    showToast("Orientation repair failed", "error");
+                }
+            } catch (err) {
+                showToast("Error repairing orientations: " + err.message, "error");
+            } finally {
+                repairOrientationsBtn.innerHTML = origText;
+                repairOrientationsBtn.disabled = false;
+            }
+        });
     }
 
     const telemetryToggle = document.getElementById("settingTelemetryToggle");
@@ -426,6 +460,51 @@ export function initSettingsModal() {
                 showToast("Local diagnostics log cleared", "info");
                 await syncSettingsModalValues();
             }
+        });
+    }
+
+    const checkUpBtn = document.getElementById("settingCheckUpdatesBtn");
+    const dlUpBtn = document.getElementById("settingDownloadUpdateBtn");
+    const instUpBtn = document.getElementById("settingInstallUpdateBtn");
+    const resetIgnoredBtn = document.getElementById("settingResetIgnoredUpdateBtn");
+
+    if (checkUpBtn && window.api.checkForUpdates) {
+        checkUpBtn.addEventListener("click", async () => {
+            checkUpBtn.disabled = true;
+            const st = await window.api.checkForUpdates();
+            syncSettingsUpdateState(st);
+            if (!st?.available) {
+                showToast("You are on the latest version.", "info");
+            }
+            checkUpBtn.disabled = false;
+        });
+    }
+    if (dlUpBtn && window.api.downloadUpdate) {
+        dlUpBtn.addEventListener("click", async () => {
+            dlUpBtn.disabled = true;
+            try {
+                await window.api.downloadUpdate();
+            } catch (e) {
+                showToast("Update download failed: " + e.message, "error");
+            } finally {
+                dlUpBtn.disabled = false;
+            }
+        });
+    }
+    if (instUpBtn && window.api.installUpdate) {
+        instUpBtn.addEventListener("click", async () => {
+            try {
+                await window.api.installUpdate();
+            } catch (e) {
+                showToast("Install failed: " + e.message, "error");
+            }
+        });
+    }
+    if (resetIgnoredBtn && window.api.clearIgnoredUpdate) {
+        resetIgnoredBtn.addEventListener("click", async () => {
+            const st = await window.api.clearIgnoredUpdate();
+            syncSettingsUpdateState(st);
+            showToast("Cleared ignored update flag.", "info");
         });
     }
 }

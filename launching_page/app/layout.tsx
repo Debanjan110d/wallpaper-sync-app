@@ -1,13 +1,11 @@
 import "./globals.css";
-import GalaxyBackground from "./_components/GalaxyBackground";
 import AnalyticsTracker from "./_components/AnalyticsTracker";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
-import { GeistPixelSquare } from "geist/font/pixel";
 
 export const metadata = {
-  title: "Wallpaper Sync",
-  description: "A lightweight Windows desktop app that rotates and syncs wallpapers.",
+  title: "Wallpaper Sync — Native 4K Wallpaper Manager for Windows",
+  description: "Built with Tauri v2 and Rust. Personalized starter packs, selective 4K cloud browsing, and non-destructive multi-monitor orientation controls.",
   icons: {
     icon: "/logo.png",
   },
@@ -21,10 +19,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${GeistSans.variable} ${GeistMono.variable} ${GeistPixelSquare.variable}`}
+      className={`${GeistSans.variable} ${GeistMono.variable}`}
     >
       <body>
-        <GalaxyBackground />
         <AnalyticsTracker />
         {children}
       </body>

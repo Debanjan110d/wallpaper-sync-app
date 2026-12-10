@@ -12,17 +12,17 @@
 
 
 :root {
-  --bg: #07080c;
-  --fg: #e9eefc;
-  --muted: rgba(233, 238, 252, 0.72);
-  --muted2: rgba(233, 238, 252, 0.52);
-  --card: rgba(255, 255, 255, 0.06);
-  --cardBorder: rgba(255, 255, 255, 0.12);
-  --accent: #2b7bff;
-  --accent2: #8a5bff;
-  --danger: #ff4d4d;
-  --shadow: 0 18px 70px rgba(0, 0, 0, 0.6);
-  --radius: 18px;
+  --bg: #090a0d;
+  --fg: #f4f4f5;
+  --muted: #a1a1aa;
+  --muted2: #71717a;
+  --card: rgba(255, 255, 255, 0.03);
+  --cardBorder: rgba(255, 255, 255, 0.09);
+  --accent: #e89b5b;
+  --accent2: #d46743;
+  --danger: #ef4444;
+  --shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  --radius: 12px;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -34,7 +34,7 @@
   --secondary-foreground: oklch(0.205 0 0);
   --muted-foreground: oklch(0.556 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: 0.577 0.245 27.325;
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -63,21 +63,17 @@ body {
 body {
   margin: 0;
   color: var(--fg);
-  background: linear-gradient(180deg, #05060a 0%, #07080c 60%, #060712 100%);
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, "Noto Sans",
-    "Apple Color Emoji", "Segoe UI Emoji";
+  background: #090a0d;
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 .brandText,
 .hTitle,
 h1,
 h2,
-h3 {
-  font-family: "Alpha Lyrae", var(--font-geist-pixel-square), var(--font-geist-sans), ui-sans-serif, system-ui;
-  letter-spacing: 0.2px;
-}
-
+h3,
 .badge,
 .nav a,
 .btn,
@@ -86,7 +82,32 @@ h3 {
 .releaseName,
 .asset a,
 details summary {
-  font-family: var(--font-geist-pixel-square), var(--font-geist-sans), ui-sans-serif, system-ui;
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.btnPrimary {
+  background: #e89b5b !important;
+  color: #090a0d !important;
+  border: 1px solid #e89b5b !important;
+  font-weight: 600 !important;
+  border-radius: 8px !important;
+  padding: 10px 18px !important;
+}
+
+.btnPrimary:hover {
+  background: #efaa70 !important;
+}
+
+.btnGhost {
+  background: rgba(255, 255, 255, 0.04) !important;
+  color: #f4f4f5 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 8px !important;
+  padding: 10px 18px !important;
+}
+
+.btnGhost:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
 }
 
 p,

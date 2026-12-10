@@ -1,5 +1,35 @@
 # Changelog
 
+## 6.0.0 (v6.0.0) — 2026-12-10
+
+### Tauri v2 + Rust Rewrite, Personalized Onboarding, Centralized Download Manager & Multi-Monitor Engine
+- **Tauri v2 + Rust Desktop Runtime (`src-tauri/`):**
+  - Replaced Electron/Node main and preload processes with compiled Rust modules (`wallpaper_engine.rs`, `download_manager.rs`, `catalog.rs`, `starter_pack.rs`, `monitors.rs`, `slideshow.rs`, `watchdog.rs`, `metadata.rs`, `diagnostics.rs`, `live_engine.rs`).
+  - Added `ui/tauri-bridge.js` mapping `window.api.*` seamlessly to Tauri v2 IPC invoke/events while preserving full user-data continuity under `%LOCALAPPDATA%\Wallpaper Sync App`.
+  - Added extensible `live_engine.rs` and `wallpapersync://` deep-link seam for upcoming external Live Wallpaper code downloads.
+- **Spotify-Style Personalized Onboarding & Remotely Configurable Starter Pack:**
+  - Added first-launch style selection modal (`Nature`, `Minimal`, `Elegant`, `Cyberpunk`, `Anime`, `Gaming`, `Space`, `Architecture`, `Abstract`, `Technology`, `Automotive`, `Photography`) with Skip support and Settings re-editing, requiring zero account sign-up.
+  - Replaced mandatory full-library download (~755 files) with `/api/starter-pack` curated manifest downloading ~50–80 universal + preference-matched wallpapers while letting users browse and use the app immediately.
+- **Selective Cloud Library Browsing & Centralized Rust Download Manager:**
+  - Gallery, hero slider, drawer, and lightbox browse the full cloud catalog via CDN thumbnails (`thumb_url`) without auto-downloading 4K originals until explicitly requested (single wallpaper, multi-select bulk, collection, or category).
+  - Implemented unified `DownloadManager` with concurrency 3, pause/resume/cancel/retry, exponential backoff, SHA-256 integrity verification, disk-space pre-checks, orphaned `.part.tmp` cleanup, atomic renames, and restart persistence (`download_queue.json`).
+- **Non-Destructive Multi-Monitor Display & Orientation Controls:**
+  - Removed destructive gallery/drawer/lightbox 90° rotate buttons and legacy Orientation Safe Switch banner.
+  - Added Windows `IDesktopWallpaper` COM APIs supporting `All Monitors` or per-monitor target selection, fit modes (`Fill`, `Fit`, `Span`, `Center`, `Stretch`), and non-destructive `0°/90°/180°/270°` screen rotation cached in `rendered_monitors\`.
+  - Added `repair_library_orientations` one-click recovery tool in Settings for fixing legacy sideways local files.
+- **Next.js Admin Upgrades, AI Removal & Provider Abstraction (`web/`):**
+  - Removed unfinished Gemini/OpenRouter AI indexing routes and SDKs cleanly while preserving `recountCollectionWallpapers`.
+  - Added `/api/starter-pack`, `/api/metadata-audit`, `/api/categories` (12 curated categories), storage provider abstraction fields (`storage_provider`, `object_key`, `content_hash`, `file_size`, `media_type`), bulk `primary_category`/`quality` assignment, and live Starter Pack + Metadata Audit tabs in the admin portal.
+- **In-App Updater Pop-Up, Settings Controls & Enhanced Notifications:**
+  - Added an interactive in-app update pop-up modal (`#updatePromptModal`) with release notes preview, direct installer download progress, **Download & Install / Install & Restart Now**, **Ignore This Version**, and **Later** controls, paired with a dedicated **Application Updates** section in Settings.
+  - Upgraded Notification Center (`#notificationsFlyout`) with category filter pills (`All`, `Updates`, `Wallpapers`, `Alerts`), live update download/ignore actions, new-wallpaper detection (`notify_new_wallpapers_if_any`) with native Windows toast notifications, and **Mark all read**.
+- **Performance, System Health & Bug Fixes:**
+  - Fixed System Health & Diagnostics modal layout overflow and wired live Windows process RAM (`RAM RSS`), disk storage usage, active wallpaper validation, and server reachability latency.
+  - Decoupled "Next Wallpaper" controls (`next_wallpaper`) from cloud sync for instant local switching.
+  - Eliminated `taskkill /F /IM explorer.exe` fallback, removed dead `categories` UI references, debounced search autocomplete (130ms), and switched filter lookups to O(1) Maps.
+
+---
+
 ## 5.2.1 (v5.2.1) — 2026-11-15
 
 ### Resilient Sync & 404 Elimination, Gallery Ordering Restoration, and Diagnostics Health Fix

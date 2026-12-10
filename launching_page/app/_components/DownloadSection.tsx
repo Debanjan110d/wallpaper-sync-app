@@ -5,6 +5,7 @@ import {
   extractHighlights,
   formatBytes,
   formatDate,
+  getReleasePageUrl,
   pickPrimaryAsset,
 } from "../_lib/githubReleases";
 
@@ -62,15 +63,25 @@ export default function DownloadSection({
                   </div>
                 </div>
                 <div>
-                  {latestReleaseAsset && (
+                  {latestReleaseAsset ? (
                     <TrackLink
                       className="btn btnPrimary"
                       href={latestReleaseAsset.browser_download_url}
                       analyticsEvent="download_click"
-                      style={{ padding: "12px 28px", fontSize: "1rem" }}
+                      style={{ padding: "12px 24px", fontSize: "0.95rem" }}
                     >
-                      Download for Windows
+                      Download Installer (.exe)
                     </TrackLink>
+                  ) : (
+                    <a
+                      className="btn btnPrimary"
+                      href={`${getReleasePageUrl()}/latest`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ padding: "12px 24px", fontSize: "0.95rem" }}
+                    >
+                      View Latest Release
+                    </a>
                   )}
                 </div>
               </div>

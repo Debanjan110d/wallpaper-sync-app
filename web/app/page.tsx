@@ -201,6 +201,8 @@ export default function Page() {
   const [bulkCollectionIds, setBulkCollectionIds] = useState<number[]>([]);
   const [bulkTags, setBulkTags] = useState<number[]>([]);
   const [bulkMode, setBulkMode] = useState<"add" | "replace">("add");
+  const [bulkPrimaryCategory, setBulkPrimaryCategory] = useState<string>("");
+  const [bulkQuality, setBulkQuality] = useState<string>("");
 
   // Individual Wallpaper Edit Modal State
   const [editingWallpaper, setEditingWallpaper] = useState<any | null>(null);
@@ -222,7 +224,16 @@ export default function Page() {
   const [recommendations, setRecommendations] = useState<any[]>([]);
 
   // Remote Broadcasts & Live OTA Directives State
-  const [broadcastTab, setBroadcastTab] = useState<"broadcasts" | "remote_config">("broadcasts");
+  const [broadcastTab, setBroadcastTab] = useState<"broadcasts" | "remote_config" | "v6_operations">("broadcasts");
+  const [auditData, setAuditData] = useState<any>(null);
+  const [starterPackCfg, setStarterPackCfg] = useState<{
+    universal_limit: number;
+    per_category_limit: number;
+    max_total: number;
+    universal_hashes: string[];
+  }>({ universal_limit: 20, per_category_limit: 12, max_total: 80, universal_hashes: [] });
+  const [spSaving, setSpSaving] = useState(false);
+  const [spStatusMsg, setSpStatusMsg] = useState<string>("");
   const [broadcastsList, setBroadcastsList] = useState<any[]>([]);
   const [bcTitle, setBcTitle] = useState("");
   const [bcMessage, setBcMessage] = useState("");
@@ -288,6 +299,54 @@ export default function Page() {
       }
     } catch (e) {
       console.error("Failed to fetch remote config:", e);
+    }
+  };
+
+  const fetchV6OperationsData = async () => {
+    try {
+      const [auditRes, spRes] = await Promise.all([
+        fetch("/api/metadata-audit"),
+        fetch("/api/starter-pack"),
+      ]);
+      if (auditRes.ok) {
+        const aData = await auditRes.json();
+        setAuditData(aData);
+      }
+      if (spRes.ok) {
+        const sData = await spRes.json();
+        if (sData.manifest) {
+          setStarterPackCfg({
+            universal_limit: Number(sData.manifest.universal_limit ?? 20),
+            per_category_limit: Number(sData.manifest.per_category_limit ?? 12),
+            max_total: Number(sData.manifest.max_total ?? 80),
+            universal_hashes: Array.isArray(sData.manifest.universal_hashes) ? sData.manifest.universal_hashes : [],
+          });
+        }
+      }
+    } catch (e) {
+      console.error("Failed to fetch v6 operations data:", e);
+    }
+  };
+
+  const handleSaveStarterPack = async () => {
+    setSpSaving(true);
+    setSpStatusMsg("");
+    try {
+      const res = await fetch("/api/starter-pack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(starterPackCfg),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSpStatusMsg("Starter Pack manifest updated! New desktop installs will apply it automatically.");
+      } else {
+        setSpStatusMsg("Failed: " + (data.error || "Unknown error"));
+      }
+    } catch (e: any) {
+      setSpStatusMsg("Error: " + (e.message || String(e)));
+    } finally {
+      setSpSaving(false);
     }
   };
 
@@ -603,6 +662,7 @@ export default function Page() {
     fetchReleases();
     fetchBroadcasts();
     fetchRemoteConfig();
+    fetchV6OperationsData();
   }, []);
 
   useEffect(() => {
@@ -858,6 +918,7 @@ export default function Page() {
     setEditingWallpaper(img);
     setEditTitle(img.title || "");
     setEditDescription(img.description || "");
+    setEditCategoryId(img.primary_category || "");
     setEditTags(img.tags ? img.tags.map((t: any) => t.id) : []);
 
     const colIds = Array.isArray(img.collections)
@@ -876,6 +937,7 @@ export default function Page() {
         id: editingWallpaper.id,
         title: editTitle.trim(),
         description: editDescription.trim(),
+        primary_category: editCategoryId || null,
         collection_ids: editCollectionIds,
         tags: editTags
       };
@@ -901,8 +963,8 @@ export default function Page() {
 
   const handleApplyBulkUpdate = async () => {
     if (selectedImageIds.length === 0) return;
-    if (bulkCollectionIds.length === 0 && bulkTags.length === 0) {
-      alert("Please select at least one collection or tag to assign.");
+    if (bulkCollectionIds.length === 0 && bulkTags.length === 0 && !bulkPrimaryCategory && !bulkQuality) {
+      alert("Please select at least one category, quality, collection, or tag to assign.");
       return;
     }
 
@@ -915,6 +977,12 @@ export default function Page() {
         }
         if (bulkTags.length > 0) {
           itemUpdate.tags = bulkTags;
+        }
+        if (bulkPrimaryCategory) {
+          itemUpdate.primary_category = bulkPrimaryCategory;
+        }
+        if (bulkQuality) {
+          itemUpdate.quality = bulkQuality;
         }
         return itemUpdate;
       });
@@ -931,8 +999,11 @@ export default function Page() {
         setSelectedImageIds([]);
         setBulkCollectionIds([]);
         setBulkTags([]);
+        setBulkPrimaryCategory("");
+        setBulkQuality("");
         setBulkMode("add");
         fetchGallery(false);
+        fetchV6OperationsData();
       } else {
         alert("Bulk update failed: " + data.error);
       }
@@ -1165,6 +1236,23 @@ export default function Page() {
             >
               ⚙️ Live OTA Config
             </button>
+            <button
+              type="button"
+              onClick={() => { setBroadcastTab("v6_operations"); fetchV6OperationsData(); }}
+              style={{
+                padding: "6px 14px",
+                fontSize: "0.85rem",
+                fontWeight: 600,
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                background: broadcastTab === "v6_operations" ? "linear-gradient(135deg, #7c3aed, #4f46e5)" : "transparent",
+                color: broadcastTab === "v6_operations" ? "#ffffff" : "var(--text-muted)",
+                transition: "all 0.2s ease"
+              }}
+            >
+              Starter Pack &amp; Audit
+            </button>
           </div>
         </div>
 
@@ -1343,7 +1431,7 @@ export default function Page() {
               )}
             </div>
           </div>
-        ) : (
+        ) : broadcastTab === "remote_config" ? (
           <div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem", marginBottom: "1.5rem" }}>
               {/* In-App Announcement Banner Settings */}
@@ -1540,6 +1628,51 @@ export default function Page() {
               </div>
             </div>
           </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem" }}>
+            <div style={{ background: "rgba(255,255,255,0.02)", padding: "1.25rem", borderRadius: "8px", border: "1px solid var(--border)" }}>
+              <h4 style={{ margin: "0 0 0.75rem 0", fontSize: "0.95rem", color: "#e2e8f0" }}>Metadata Health Audit</h4>
+              {auditData?.summary ? (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", fontSize: "0.82rem" }}>
+                  <div>Total Catalog: <strong>{auditData.summary.totalWallpapers}</strong></div>
+                  <div>Avg Quality: <strong>{auditData.summary.averageQualityScore}</strong></div>
+                  <div>Missing Collections: <strong>{auditData.summary.missingCollections}</strong></div>
+                  <div>Missing Tags: <strong>{auditData.summary.missingTags}</strong></div>
+                  <div>Missing Titles: <strong>{auditData.summary.missingTitle}</strong></div>
+                  <div>Duplicate Hashes: <strong>{auditData.summary.duplicateContentHashes}</strong></div>
+                </div>
+              ) : (
+                <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--text-muted)" }}>Loading audit statistics...</p>
+              )}
+              {Array.isArray(auditData?.recentAuditLog) && auditData.recentAuditLog.length > 0 && (
+                <div style={{ marginTop: "0.75rem", fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                  Latest change: {auditData.recentAuditLog[0].updatedCount} wallpaper(s) at {new Date(auditData.recentAuditLog[0].timestamp).toLocaleString()}
+                </div>
+              )}
+            </div>
+
+            <div style={{ background: "rgba(255,255,255,0.02)", padding: "1.25rem", borderRadius: "8px", border: "1px solid var(--border)" }}>
+              <h4 style={{ margin: "0 0 0.75rem 0", fontSize: "0.95rem", color: "#e2e8f0" }}>Starter Pack Manifest Config</h4>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginBottom: "10px" }}>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                  Universal Picks
+                  <input type="number" min={5} max={100} value={starterPackCfg.universal_limit} onChange={(e) => setStarterPackCfg({ ...starterPackCfg, universal_limit: Number(e.target.value) })} style={{ width: "100%", marginTop: "4px" }} />
+                </label>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                  Per Category
+                  <input type="number" min={2} max={50} value={starterPackCfg.per_category_limit} onChange={(e) => setStarterPackCfg({ ...starterPackCfg, per_category_limit: Number(e.target.value) })} style={{ width: "100%", marginTop: "4px" }} />
+                </label>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                  Max Total
+                  <input type="number" min={10} max={200} value={starterPackCfg.max_total} onChange={(e) => setStarterPackCfg({ ...starterPackCfg, max_total: Number(e.target.value) })} style={{ width: "100%", marginTop: "4px" }} />
+                </label>
+              </div>
+              <button type="button" onClick={handleSaveStarterPack} disabled={spSaving} className="btn" style={{ width: "100%", padding: "8px 12px", fontSize: "0.85rem" }}>
+                {spSaving ? "Saving Starter Pack..." : "Save Starter Pack Config"}
+              </button>
+              {spStatusMsg && <div style={{ marginTop: "6px", fontSize: "0.78rem", color: "#93c5fd" }}>{spStatusMsg}</div>}
+            </div>
+          </div>
         )}
       </div>
 
@@ -1578,11 +1711,11 @@ export default function Page() {
               <div className="slide-overlay"></div>
               <div className="slide-content">
                 <div className="badge badge-category" style={{ marginBottom: "0.5rem" }}>
-                  {img.collection_details?.category_name || "Uncategorized"}
+                  {img.primary_category || "Featured"}
                 </div>
                 <h3 className="slide-title">{img.title || img.file_name}</h3>
                 <p className="slide-desc" style={{ fontSize: "0.85rem" }}>
-                  Collection: {img.collection_details?.name || "None"} • Character: {img.characters?.[0] || "None"}
+                  Collection: {img.collection_details?.name || "None"} {img.orientation ? `• ${img.orientation}` : ""}
                 </p>
               </div>
             </div>
@@ -2314,6 +2447,20 @@ export default function Page() {
             </div>
           </div>
 
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+            <select value={bulkPrimaryCategory} onChange={(e) => setBulkPrimaryCategory(e.target.value)} style={{ fontSize: "0.78rem", padding: "5px 8px", borderRadius: "6px", background: "rgba(0,0,0,0.35)", color: "white", border: "1px solid var(--border)" }}>
+              <option value="">Set Primary Category (Optional)</option>
+              {["Nature","Minimal","Elegant","Cyberpunk","Anime","Gaming","Space","Architecture","Abstract","Technology","Automotive","Photography"].map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+            <select value={bulkQuality} onChange={(e) => setBulkQuality(e.target.value)} style={{ fontSize: "0.78rem", padding: "5px 8px", borderRadius: "6px", background: "rgba(0,0,0,0.35)", color: "white", border: "1px solid var(--border)" }}>
+              <option value="">Set Quality (Optional)</option>
+              <option value="4K">4K</option>
+              <option value="1440p">1440p</option>
+              <option value="1080p">1080p</option>
+            </select>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
             {/* Multi-Collection Checkboxes */}
             <div style={{ background: "rgba(0,0,0,0.3)", border: "1px solid var(--border)", borderRadius: "8px", padding: "10px" }}>
@@ -2438,6 +2585,16 @@ export default function Page() {
             <div className="form-group">
               <label>Title</label>
               <input type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+            </div>
+
+            <div className="form-group">
+              <label>Primary Category</label>
+              <select value={editCategoryId} onChange={(e) => setEditCategoryId(e.target.value)}>
+                <option value="">Auto-Infer From Collections &amp; Tags</option>
+                {["Nature","Minimal","Elegant","Cyberpunk","Anime","Gaming","Space","Architecture","Abstract","Technology","Automotive","Photography"].map(cat => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
             </div>
 
             <div className="form-group">

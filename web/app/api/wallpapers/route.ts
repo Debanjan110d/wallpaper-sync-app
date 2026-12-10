@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { readStorageJson, WallpaperOverrideRecord } from "@/utils/cloudStore";
+import { computeQualityScore, inferPrimaryCategory } from "@/utils/collectionHelpers";
 
 export const dynamic = "force-dynamic";
 
@@ -231,15 +233,23 @@ export async function GET(request: Request) {
       });
     }
 
+    const overridesMap = await readStorageJson<Record<string, WallpaperOverrideRecord>>(
+      supabase,
+      "metadata_overrides.json",
+      {}
+    );
+
     const totalCount = filteredRows.length;
 
-    // ETag caching check with comprehensive property tracking
+    // ETag caching check with comprehensive property tracking (including category overrides)
     const maxCreatedAt = filteredRows.length > 0 ? filteredRows[0].created_at : "empty";
     
     const editTracker = filteredRows
       .map(
-        (r) =>
-          `${r.id}-${r.title || ""}-${r.description || ""}-${r.orientation || ""}-${r.quality || ""}-${(r.wallpaper_tags || []).map((wt: any) => wt.tag_id).sort().join(",")}-${(r.wallpaper_collections || []).map((wc: any) => wc.collection_id).sort().join(",")}`
+        (r) => {
+          const ov = overridesMap[String(r.id)];
+          return `${r.id}-${r.title || ""}-${r.description || ""}-${r.orientation || ""}-${r.quality || ""}-${ov?.primary_category || ""}-${(r.wallpaper_tags || []).map((wt: any) => wt.tag_id).sort().join(",")}-${(r.wallpaper_collections || []).map((wc: any) => wc.collection_id).sort().join(",")}`;
+        }
       )
       .join("|");
     
@@ -286,115 +296,97 @@ export async function GET(request: Request) {
     const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
     const cleanCdn = cdnUrl ? cdnUrl.replace(/\/+$/, "") : null;
 
+    const formatWallpaperRow = (row: DbWallpaper, resolvedUrl: string | null, thumbUrl: string | null, storageProvider: string) => {
+      const storagePath = String(row.storage_path);
+      const wc = Array.isArray(row.wallpaper_collections) && row.wallpaper_collections.length > 0
+        ? row.wallpaper_collections[0]
+        : null;
+
+      const collectionDetails = wc && wc.collections
+        ? { id: wc.collections.id, name: wc.collections.name }
+        : null;
+
+      const tags = Array.isArray(row.wallpaper_tags)
+        ? row.wallpaper_tags
+            .map((wt: any) => wt.tags)
+            .filter((t): t is { id: number; name: string } => !!t)
+        : [];
+
+      const multiCollections = Array.isArray(row.wallpaper_collections)
+        ? row.wallpaper_collections
+            .map((wc: any) => wc.collections)
+            .filter((c): c is { id: number; name: string } => !!c)
+        : [];
+
+      const ov = overridesMap[String(row.id)];
+      const primaryCategory = inferPrimaryCategory({
+        explicitCategory: ov?.primary_category,
+        collections: multiCollections,
+        tags,
+        title: row.title,
+      });
+
+      const qualityScore = computeQualityScore({
+        quality: row.quality,
+        orientation: row.orientation,
+        title: row.title,
+        collectionsCount: multiCollections.length,
+        tagsCount: tags.length,
+      });
+
+      return {
+        id: row.id,
+        file_name: row.file_name,
+        storage_path: storagePath,
+        hash: row.hash,
+        content_hash: row.hash,
+        object_key: storagePath,
+        storage_provider: ov?.storage_provider || storageProvider,
+        file_size: ov?.file_size ?? null,
+        media_type: "static",
+        primary_category: primaryCategory,
+        quality_score: qualityScore,
+        collection: wc?.collections?.name || null,
+        created_at: row.created_at,
+        collection_id: wc?.collections?.id || null,
+        collection_details: collectionDetails,
+        tags,
+        collections: multiCollections,
+        title: row.title || null,
+        description: row.description || null,
+        orientation: row.orientation || null,
+        quality: row.quality || null,
+        name: storagePath.split("/").pop() || storagePath,
+        url: resolvedUrl,
+        thumb_url: thumbUrl || resolvedUrl,
+      };
+    };
+
+    const validRows = paginatedRows.filter((row) => !!row.storage_path);
     let wallpapers: any[];
     if (cleanCdn) {
-      // Direct high-speed synchronous transform for Edge deployment
-      wallpapers = paginatedRows
-        .filter((row) => !!row.storage_path)
-        .map((row) => {
-          const storagePath = String(row.storage_path);
-          const wc = Array.isArray(row.wallpaper_collections) && row.wallpaper_collections.length > 0
-            ? row.wallpaper_collections[0]
-            : null;
-
-          const collectionDetails = wc && wc.collections
-            ? {
-                id: wc.collections.id,
-                name: wc.collections.name,
-              }
-            : null;
-
-          const tags = Array.isArray(row.wallpaper_tags)
-            ? row.wallpaper_tags
-                .map((wt: any) => wt.tags)
-                .filter((t): t is { id: number; name: string } => !!t)
-            : [];
-
-          const multiCollections = Array.isArray(row.wallpaper_collections)
-            ? row.wallpaper_collections
-                .map((wc: any) => wc.collections)
-                .filter((c): c is { id: number; name: string } => !!c)
-            : [];
-
-          const version = row.created_at ? new Date(row.created_at).getTime() : 0;
-          const urlWithVersion = `${cleanCdn}/${storagePath}?v=${version}`;
-
-          return {
-            id: row.id,
-            file_name: row.file_name,
-            storage_path: storagePath,
-            hash: row.hash,
-            collection: wc?.collections?.name || null,
-            created_at: row.created_at,
-            collection_id: wc?.collections?.id || null,
-            collection_details: collectionDetails,
-            tags,
-            collections: multiCollections,
-            title: row.title || null,
-            description: row.description || null,
-            orientation: row.orientation || null,
-            quality: row.quality || null,
-            name: storagePath.split("/").pop() || storagePath,
-            url: urlWithVersion,
-          };
-        });
+      const isImageKit = cleanCdn.includes("imagekit.io");
+      wallpapers = validRows.map((row) => {
+        const storagePath = String(row.storage_path);
+        const version = row.created_at ? new Date(row.created_at).getTime() : 0;
+        const urlWithVersion = `${cleanCdn}/${storagePath}?v=${version}`;
+        const thumbUrl = isImageKit
+          ? `${cleanCdn}/${storagePath}?tr=w-420,q-75,f-auto&v=${version}`
+          : urlWithVersion;
+        return formatWallpaperRow(row, urlWithVersion, thumbUrl, isImageKit ? "imagekit_supabase" : "cdn");
+      });
     } else {
-      // Async fallback when signed URLs are required
       wallpapers = await Promise.all(
-        paginatedRows
-          .filter((row) => !!row.storage_path)
-          .map(async (row) => {
-            const storagePath = String(row.storage_path);
-            const { data: urlData, error: urlError } = await supabase.storage
-              .from("wallpapers")
-              .createSignedUrl(storagePath, 60 * 60);
-            const url = urlError ? null : (urlData?.signedUrl || null);
-
-            const wc = Array.isArray(row.wallpaper_collections) && row.wallpaper_collections.length > 0
-              ? row.wallpaper_collections[0]
-              : null;
-
-            const collectionDetails = wc && wc.collections
-              ? {
-                  id: wc.collections.id,
-                  name: wc.collections.name,
-                }
-              : null;
-
-            const tags = Array.isArray(row.wallpaper_tags)
-              ? row.wallpaper_tags
-                  .map((wt: any) => wt.tags)
-                  .filter((t): t is { id: number; name: string } => !!t)
-              : [];
-
-            const multiCollections = Array.isArray(row.wallpaper_collections)
-              ? row.wallpaper_collections
-                  .map((wc: any) => wc.collections)
-                  .filter((c): c is { id: number; name: string } => !!c)
-              : [];
-
-            const version = row.created_at ? new Date(row.created_at).getTime() : 0;
-            const urlWithVersion = url ? `${url}?v=${version}` : null;
-
-            return {
-              id: row.id,
-              file_name: row.file_name,
-              storage_path: storagePath,
-              hash: row.hash,
-              collection: wc?.collections?.name || null,
-              created_at: row.created_at,
-              collection_id: wc?.collections?.id || null,
-              collection_details: collectionDetails,
-              tags,
-              collections: multiCollections,
-              title: row.title || null,
-              description: row.description || null,
-              orientation: row.orientation || null,
-              quality: row.quality || null,
-              name: storagePath.split("/").pop() || storagePath,
-              url: urlWithVersion,
-            };
-          })
+        validRows.map(async (row) => {
+          const storagePath = String(row.storage_path);
+          const { data: urlData, error: urlError } = await supabase.storage
+            .from("wallpapers")
+            .createSignedUrl(storagePath, 60 * 60);
+          const url = urlError ? null : (urlData?.signedUrl || null);
+          const version = row.created_at ? new Date(row.created_at).getTime() : 0;
+          const urlWithVersion = url ? `${url}?v=${version}` : null;
+          return formatWallpaperRow(row, urlWithVersion, urlWithVersion, "supabase");
+        })
       );
     }
 

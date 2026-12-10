@@ -1,17 +1,22 @@
 import { NextResponse } from "next/server";
+import { CURATED_CATEGORIES } from "@/utils/collectionHelpers";
 
 export async function GET() {
   try {
-    // Categories table does not exist in the database, return an empty array to maintain frontend compatibility
-    return NextResponse.json({ categories: [] });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-}
-
-export async function POST(request: Request) {
-  try {
-    return NextResponse.json({ error: "Categories management is disabled (table categories does not exist)" }, { status: 400 });
+    return NextResponse.json(
+      {
+        categories: CURATED_CATEGORIES.map((cat) => ({
+          id: cat.id,
+          name: cat.name,
+          slug: cat.slug,
+        })),
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600",
+        },
+      }
+    );
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }

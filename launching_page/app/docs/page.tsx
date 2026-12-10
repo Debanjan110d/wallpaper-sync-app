@@ -212,13 +212,13 @@ export default function DocsPage() {
                 padding: "16px",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#E89B5B", fontWeight: 700, fontSize: "0.95rem", marginBottom: "6px" }}>
-                <AlertTriangle size={16} /> A Quick Note on v5.1.0 Timer Selection
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#4ade80", fontWeight: 700, fontSize: "0.95rem", marginBottom: "6px" }}>
+                <AlertTriangle size={16} /> v6.0.0 Architecture Note: Selective Downloads &amp; Multi-Monitor Fit
               </div>
               <p style={{ margin: 0, fontSize: "0.9rem", lineHeight: 1.6, color: "rgba(233, 238, 252, 0.85)" }}>
-                <strong>If your background rotates every 10 seconds:</strong> When you turn on Slideshow for the very first time, the background timer may default to a 10s test loop even though the dropdown visually reads 30m.
+                <strong>Bandwidth-friendly by design:</strong> Fresh installs download only a personalized ~50–80 starter pack matching the categories you pick on first launch. Browse all cloud thumbnails without downloading 4K originals upfront, and click Download anytime in the gallery, collections, or details drawer.
                 <br /><br />
-                <strong>The 2-second fix:</strong> In the <em>Interval</em> dropdown, pick <strong>10 Seconds (Test)</strong> once, then immediately re-select your preferred duration (e.g., <strong>30 Minutes</strong> or <strong>1 Hour</strong>). This synchronizes the background timer immediately.
+                <strong>Multi-monitor orientation:</strong> Select target displays, scaling fit modes, and non-destructive <code>0°/90°/180°/270°</code> monitor renders inside the details drawer without modifying original files.
               </p>
             </div>
           </section>
@@ -341,7 +341,7 @@ export default function DocsPage() {
             </p>
           </section>
 
-          {/* Section 5: Gemini 2.5 Flash AI */}
+          {/* Section 5: Curated Starter Pack & Multi-Monitor Engine */}
           <section
             style={{
               background: "rgba(15, 23, 42, 0.55)",
@@ -367,11 +367,11 @@ export default function DocsPage() {
                 5
               </div>
               <h2 style={{ fontSize: "1.4rem", fontWeight: 700, color: "#fff", margin: 0 }}>
-                AI Visual Tagging with Gemini 2.5 Flash
+                Curated Categorization, Offline Queue &amp; Native Rust Core
               </h2>
             </div>
             <p style={{ lineHeight: 1.7, color: "rgba(233, 238, 252, 0.8)" }}>
-              We follow a strict <em>&quot;Generate Once, Search Locally&quot;</em> philosophy. When wallpapers are uploaded to our CDN, Gemini 2.5 Flash inspects each image once to extract subject matter, aesthetic mood, and dominant RGB color swatches. This metadata is saved directly to your local cache, so all your searches and filters run offline at blazing speed with 0ms network latency.
+              Every wallpaper uses structured curated categories, collections, tags, and local SHA-256 verification. Combined with our centralized Rust download queue (pause, resume, cancel, retry) and WebView2 + Windows COM integration, browsing, searching, and switching stays instant even completely offline.
             </p>
           </section>
 

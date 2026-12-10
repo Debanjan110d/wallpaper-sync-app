@@ -1,11 +1,39 @@
 // Helper utility functions for the Wallpaper Sync UI
 
-// 1. File path to Local URL conversion
+// 1. File path to Local / Tauri Asset URL conversion
 export function toFileUrl(absolutePath) {
     if (!absolutePath) return "";
-    const normalized = String(absolutePath).replace(/\\/g, "/");
+    const str = String(absolutePath);
+    if (
+        str.startsWith("http://") ||
+        str.startsWith("https://") ||
+        str.startsWith("asset://") ||
+        str.startsWith("data:") ||
+        str.startsWith("file://")
+    ) {
+        return str;
+    }
+    if (typeof window !== "undefined" && typeof window.__TAURI_CONVERT_FILE_SRC__ === "function") {
+        return window.__TAURI_CONVERT_FILE_SRC__(str);
+    }
+    const normalized = str.replace(/\\/g, "/");
     const withLeadingSlash = normalized.startsWith("/") ? normalized : `/${normalized}`;
     return encodeURI(`file://${withLeadingSlash}`);
+}
+
+export function resolveWallpaperSrc(imgData, preferOriginal = false) {
+    if (!imgData) return "";
+    if (preferOriginal) {
+        if (imgData.path) return toFileUrl(imgData.path);
+        if (imgData.thumbUrl) return imgData.thumbUrl;
+        if (imgData.remoteUrl) return imgData.remoteUrl;
+        return "";
+    }
+    if (imgData.thumbPath) return toFileUrl(imgData.thumbPath);
+    if (imgData.path) return toFileUrl(imgData.path);
+    if (imgData.thumbUrl) return imgData.thumbUrl;
+    if (imgData.remoteUrl) return imgData.remoteUrl;
+    return "";
 }
 
 // 2. Levenshtein Distance for fuzzy matching

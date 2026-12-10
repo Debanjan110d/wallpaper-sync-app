@@ -30,6 +30,8 @@ export interface DiagnosticReport {
   osPlatform: string;
   osRelease: string;
   arch: string;
+  runtime?: string;
+  tauriVersion?: string;
   nodeVersion?: string;
   electronVersion?: string;
   errorCount: number;

@@ -14,8 +14,16 @@ import { showToast } from "./modules/utils.js";
 // Global Shared State
 const state = {
     settings: {},
-    localMetadata: { categories: [], collections: [], tags: [], wallpaper_metadata: {}, sync_queue: {} },
+    localMetadata: { categories: [], collections: [], tags: [], wallpaper_metadata: {} },
+    collectionsById: new Map(),
+    tagsById: new Map(),
     currentImages: [],
+    monitors: [],
+    selectedMonitorId: "all",
+    downloadQueueStatus: { total: 0, completed: 0, remaining: 0, failed: 0, percent: 100, isPaused: false, isRunning: false },
+    selectedDownloadHashes: new Set(),
+    downloadStatusFilter: "", // "" | "available_offline" | "cloud_only" | "download_failed"
+    isMultiDownloadMode: false,
     isManageSlideshowMode: false,
     selectedSet: new Set(),
     currentSelectedImage: null,
@@ -27,12 +35,20 @@ const state = {
     isManualSyncInProgress: false,
     activeHoveredElement: null,
     showFavoritesOnly: false,
+    showLibraryOnly: false,
 };
+
+function rebuildMetadataIndexes() {
+    const meta = state.localMetadata || {};
+    state.collectionsById = new Map((meta.collections || []).map((c) => [Number(c.id), c]));
+    state.tagsById = new Map((meta.tags || []).map((t) => [Number(t.id), t]));
+}
 
 // Lifecycle Data Fetchers and Synchronizers
 export async function refreshMetadata() {
     try {
         state.localMetadata = await window.api.getMetadata();
+        rebuildMetadataIndexes();
         populateFiltersAndDropdowns();
         renderCategorySection();
         updatePlayerStatusText();
@@ -41,11 +57,24 @@ export async function refreshMetadata() {
     }
 }
 
+export async function refreshMonitors() {
+    try {
+        if (window.api.getMonitors) {
+            state.monitors = await window.api.getMonitors();
+        }
+    } catch (e) {
+        console.warn("Failed loading monitors:", e);
+    }
+}
+
 export async function loadWallpapers() {
     const images = await window.api.getWallpapers();
     state.currentImages = Array.isArray(images) ? images : [];
     const settingsObj = await window.api.getSettings();
-    state.selectedSet = new Set((settingsObj.selectedImages || []).map(String));
+    state.settings = settingsObj || state.settings;
+    state.selectedSet = new Set((settingsObj?.selectedImages || []).map(String));
+
+    const offlineTotal = state.currentImages.filter((i) => i.downloadState === "available_offline").length;
 
     const slideshowSelectedCount = document.getElementById("slideshowSelectedCount");
     if (slideshowSelectedCount) {
@@ -54,7 +83,7 @@ export async function loadWallpapers() {
 
     const navLibraryBadge = document.getElementById("navLibraryBadge");
     if (navLibraryBadge) {
-        navLibraryBadge.textContent = String(state.currentImages.length);
+        navLibraryBadge.textContent = String(offlineTotal);
     }
 
     const navFavoritesBadge = document.getElementById("navFavoritesBadge");
@@ -87,7 +116,7 @@ export async function updateWallpaperInfo() {
 
 export async function triggerBackgroundSync(isManual = false) {
     // If auto-sync is disabled and this was an automatic background trigger, only sync metadata (saving bandwidth & CPU)
-    if (!isManual && store.state.settings && store.state.settings.autoSync === false) {
+    if (!isManual && state.settings && state.settings.autoSync === false) {
         updateConnectionDot("offline", "Checking...");
         try {
             await window.api.syncMetadataNow();
@@ -112,9 +141,11 @@ export async function triggerBackgroundSync(isManual = false) {
             updateConnectionDot("online", "Connected");
             if (isManual) {
                 if (syncRes.downloadCount > 0) {
-                    showToast(`Synced! Downloaded ${syncRes.downloadCount} new 4K wallpaper(s).`, "success");
+                    showToast(`Synced! Queued ${syncRes.downloadCount} new wallpaper(s) for download.`, "success");
                 } else {
-                    showToast("Library is fully synchronized & up to date!", "success");
+                    const off = syncRes.offlineCount ?? state.currentImages.filter(i => i.downloadState === "available_offline").length;
+                    const cloud = syncRes.cloudOnlyCount ?? 0;
+                    showToast(`Library up to date (${off} offline${cloud > 0 ? ` · ${cloud} cloud-only` : ""})`, "success");
                 }
             }
             await refreshMetadata();
@@ -161,6 +192,7 @@ export function setSyncProgress(percent) {
 export const store = {
     state,
     refreshMetadata,
+    refreshMonitors,
     loadWallpapers,
     updateWallpaperInfo,
     triggerBackgroundSync,

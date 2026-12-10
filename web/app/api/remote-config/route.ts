@@ -53,12 +53,12 @@ export interface RemoteConfig {
 }
 
 const DEFAULT_CONFIG: RemoteConfig = {
-  version: "1.0.0",
+  version: "6.0.0",
   updatedAt: new Date().toISOString(),
   banner: {
     enabled: true,
-    id: "banner-v510",
-    text: "✨ Wallpaper Sync v5.2.1: 730+ 4K wallpapers streaming with ultra-low RAM footprint & Orientation Safe Switch!",
+    id: "banner-v600",
+    text: "Wallpaper Sync v6.0.0: Powered by Rust & Tauri v2 with personalized starter packs, thumbnail cloud browsing, and multi-monitor orientation controls.",
     type: "info",
     actionLabel: "View Docs",
     actionUrl: "https://wallpaper-sync-app.vercel.app/docs",

@@ -1,11 +1,11 @@
-# Wallpaper Sync (v5.2.1) 🌄✨
+# Wallpaper Sync (v6.0.0)
 
 <p align="center">
-  <img src="icon.png" alt="Wallpaper Sync Logo" width="140" height="140" />
+  <img src="ui/icon.png" alt="Wallpaper Sync Logo" width="140" height="140" />
 </p>
 
 <p align="center">
-  <strong>A lightning-fast, ultra-low-memory Windows desktop companion that curates, rotates, and synchronizes 4K wallpapers effortlessly.</strong>
+  <strong>A native Rust &amp; Tauri v2 Windows desktop companion that curates, personalizes, and synchronizes 4K multi-monitor wallpapers with minimal memory footprint.</strong>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
   &nbsp;
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-blue?style=flat-square" alt="Windows 10/11" />
   &nbsp;
-  <img src="https://img.shields.io/badge/Idle%20RAM-%3C%2045MB-success?style=flat-square" alt="Low Memory" />
+  <img src="https://img.shields.io/badge/Core-Tauri%20v2%20%2B%20Rust-orange?style=flat-square" alt="Tauri v2 Rust" />
   &nbsp;
   <img src="https://img.shields.io/badge/License-ISC-green?style=flat-square" alt="License" />
 </p>
@@ -24,28 +24,26 @@
 
 ## 💡 What is Wallpaper Sync?
 
-Wallpaper Sync is designed for people who love beautiful desktops without the resource bloat. Most wallpaper software constantly consumes hundreds of megabytes of RAM and runs dozens of background processes. 
+Wallpaper Sync runs quietly in your Windows system tray using a native Rust backend (`src-tauri/`) and WebView2 UI, eliminating Chromium/Electron runtime bloat.
 
-Wallpaper Sync flips the script: it runs quietly in your Windows system tray, maintains a curated cloud library of vibrant 4K and 5K wallpapers, automatically extracts dominant hues to theme your desktop interface, and uses a specialized native thumbnail pipeline that drops active memory consumption by over **90%**.
+- **Spotify-Style First-Launch Onboarding**: Choose preferred categories (`Nature`, `Minimal`, `Anime`, `Cyberpunk`, `Space`, and more) or skip to immediately download a curated starter pack (~50–80 wallpapers) instead of pulling the entire ~755-image archive upfront.
+- **Selective Cloud Library Browsing**: Browse all cloud wallpapers via lightweight thumbnails without auto-downloading 4K originals until you choose a single image, selection, collection, or category.
+- **Centralized Rust Download Manager**: Single shared queue with concurrency 3, pause/resume/cancel/retry controls, SHA-256 verification, atomic writes, and crash recovery.
+- **Non-Destructive Multi-Monitor Controls**: Target all monitors or individual displays via Windows `IDesktopWallpaper` COM APIs with per-monitor fit mode (`Fill`, `Fit`, `Span`, `Center`, `Stretch`) and non-destructive `0°/90°/180°/270°` screen rotation cached in `rendered_monitors\`.
 
 ---
 
 ## 🚀 Key Features
 
-- **⚡ Ultra-Low Memory Footprint**: Uses Electron's native image scaling to generate lightweight 380px grid thumbnails, slashing renderer memory from 264 MB down to ~65 MB. When minimized to the tray, it automatically sweeps caches down to **~35-45 MB**.
-- **🛡️ Orientation Safe Switch**: Built-in 1-click normalization switch (in top bar & settings) that auto-scans all wallpapers on disk, rotates sideways/portrait images to 16:9 widescreen landscape, and regenerates 16:9 thumbnails with instant cache-busting.
-- **🎨 Hibernation-Aware Dynamic Ambient Hue**: Reads the dominant color profile of whichever wallpaper is currently playing and gently tints the UI glow, borders, and surfaces across both Dark and Light themes. Automatically hibernates background color extraction when the app is minimized, keeping idle CPU at 0%.
-- **🖼️ Strict 16:9 Widescreen Gallery & Card Controls**: Every gallery card is strictly locked to horizontal 16:9 ratio with `object-fit: cover`, plus individual 90° clockwise rotation buttons directly on card hover.
-- **💾 Offline-First Resilient Metadata Sync**: Caches collections, categories, and tags locally in `local_metadata.json` with 3.5s timeout guards and graceful offline fallback, eliminating ECONNRESET interruptions on offline/slow networks.
+- **⚡ Native Tauri v2 + Rust Architecture**: Replaces Electron main/renderer processes with compiled Rust services (`wallpaper_engine.rs`, `download_manager.rs`, `catalog.rs`, `monitors.rs`, `slideshow.rs`, `watchdog.rs`).
+- **🖥️ Per-Monitor & Screen Rotation Controls**: Target landscape or portrait monitors independently from the drawer without mutating source wallpaper files. Includes one-click repair (`repair_library_orientations`) for legacy sideways files.
+- **🎨 Hibernation-Aware Dynamic Ambient Hue**: Reads the dominant color profile of whichever wallpaper is active and adapts glow, borders, and surfaces across both Dark and Light themes while pausing when minimized to tray.
 - **🌗 Dual Handcrafted Themes**:
   - **Deep Plum Dark Mode**: Velvet midnight canvas (`#2C2C2C`), plum surfaces (`#612D53`), and rose highlights (`#853953`).
   - **Warm Terracotta Light Mode**: Cream canvas (`#FFEAD3`), soft mint accents (`#BFE7EA`), and rust buttons (`#D46743`).
-- **🔄 Two-Stage Resilient Cloud Sync**:
-  - **Stage 1 (Metadata)**: Downloads collections, tags, titles, and color metadata in milliseconds.
-  - **Stage 2 (4K Wallpapers)**: Streams high-resolution files with an HTTP keep-alive connection pool, concurrency limit of 3, and atomic temporary-file swapping.
-- **🔔 Native Windows Toast Notifications**: Integrated directly with Windows Action Center (`AppUserModelID`) to alert you when fresh wallpapers drop or when an update is available.
-- **⌨️ Comprehensive Keyboard Shortcuts**: Instant controls for searching (`Ctrl+K`), playing/pausing (`Space` / `Alt+S`), toggling the sidebar (`Ctrl+B`), opening settings (`Ctrl+,`), and more.
-- **🛡️ 1-Click Diagnostics & Health Check**: Built-in self-healing engine verifies write permissions, checks API connectivity, repairs metadata mismatches, and cleans cache.
+- **⚡ Instant Local "Next Wallpaper"**: Decoupled from cloud network syncing so slideshow next-switching happens immediately from offline files.
+- **💾 Resilient Offline Metadata & Downloads**: Preserves `%LOCALAPPDATA%\Wallpaper Sync App` user data continuity cleanly across upgrades from v5.x.
+- **🔔 Native Windows Toast Notifications, In-App Updater & Remote Directives**: Includes an in-app update pop-up + Settings updater (download/install or ignore versions), category-filtered notification center with new-wallpaper alerts, broadcast announcements, and remotely configurable starter-pack manifests.
 
 ---
 
@@ -60,7 +58,7 @@ Wallpaper Sync flips the script: it runs quietly in your Windows system tray, ma
 | <kbd>Alt</kbd> + <kbd>F</kbd> | Favorite / unfavorite current wallpaper |
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> | Toggle left navigation sidebar |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> | Toggle right control studio |
-| <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open Settings & Cloud Sync modal |
+| <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open Settings &amp; Cloud Sync modal |
 | <kbd>?</kbd> or <kbd>F1</kbd> | Open keyboard shortcuts cheatsheet |
 | <kbd>Esc</kbd> | Close active drawer, lightbox, or modal |
 
@@ -69,19 +67,20 @@ Wallpaper Sync flips the script: it runs quietly in your Windows system tray, ma
 ## 🛠️ Installation & Getting Started
 
 ### Download the Windows Installer
-Download the latest Windows setup file (`.exe`) directly from the [Releases Page](https://github.com/Debanjan110d/wallpaper-sync-app/releases).
+Download the latest Windows installer (`.exe` NSIS / `.msi`) from the [Releases Page](https://github.com/Debanjan110d/wallpaper-sync-app/releases).
 
-1. Run the installer and launch the app.
-2. The app will automatically register in your Windows System Tray (near the clock).
-3. Open the dashboard to explore collections, star favorites, and start your rotation.
+1. Run the installer and launch Wallpaper Sync.
+2. Pick your preferred wallpaper styles on first launch (or skip for the universal starter pack).
+3. Browse cloud thumbnails, selectively download favorites/collections, and configure per-monitor fit or rotation in the details drawer.
 
 ---
 
 ## 💻 Developer Setup & Local Development
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) v20+ recommended.
-- Windows 10 or 11.
+- [Rust Toolchain](https://rustup.rs/) (`stable`) + Microsoft Visual Studio C++ Build Tools.
+- [Node.js](https://nodejs.org/) v20+ (for `@tauri-apps/cli`, `web/`, and `launching_page/`).
+- Windows 10 or 11 (WebView2 runtime preinstalled).
 
 ### 1. Clone & Install Dependencies
 ```bash
@@ -90,14 +89,24 @@ cd wallpaper-sync-app
 npm ci
 ```
 
-### 2. Run Desktop App Locally
+### 2. Run Tauri Desktop App Locally
 ```bash
-npm start
+npm run dev
 ```
 
-### 3. Run Web Showcase & Landing Page
+### 3. Run Rust Unit Tests
+```bash
+cd src-tauri
+cargo test
+```
+
+### 4. Run Admin Portal (`web/`) or Showcase (`launching_page/`)
 ```bash
 cd launching_page
+npm install
+npm run dev
+```
+Open `http://localhost:3000` to view the showcase landing page and releases hub.
 npm install
 npm run dev
 ```

@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import { recountCollectionWallpapers } from "@/utils/aiProcessor";
+import { recountCollectionWallpapers } from "@/utils/collectionHelpers";
+import {
+  MetadataAuditEntry,
+  readStorageJson,
+  WallpaperOverrideRecord,
+  writeStorageJson,
+} from "@/utils/cloudStore";
 
 export async function POST(request: Request) {
   try {
@@ -40,6 +46,12 @@ export async function POST(request: Request) {
     const results = [];
     let successful = 0;
     let failed = 0;
+    let overridesUpdated = false;
+    const overridesMap = await readStorageJson<Record<string, WallpaperOverrideRecord>>(
+      supabase,
+      "metadata_overrides.json",
+      {}
+    );
 
     for (const item of items) {
       const {
@@ -48,11 +60,9 @@ export async function POST(request: Request) {
         tags,
         title,
         description,
-        characters,
-        franchises,
-        styles,
-        moods,
-        primary_color,
+        orientation,
+        quality,
+        primary_category,
         collection_ids // Multiple collections list
       } = item;
 
@@ -68,6 +78,18 @@ export async function POST(request: Request) {
         // 1. Resolve direct update columns
         if (title !== undefined) updateData.title = title;
         if (description !== undefined) updateData.description = description;
+        if (orientation !== undefined) updateData.orientation = orientation;
+        if (quality !== undefined) updateData.quality = quality;
+
+        if (primary_category !== undefined) {
+          const prev = overridesMap[String(id)] || {};
+          overridesMap[String(id)] = {
+            ...prev,
+            primary_category: primary_category ? String(primary_category).trim() : null,
+            updated_at: new Date().toISOString(),
+          };
+          overridesUpdated = true;
+        }
 
         // Resolve collection update
         const effectiveCollectionIds = collection_ids !== undefined
@@ -152,6 +174,27 @@ export async function POST(request: Request) {
 
     // Recount wallpaper_count for modified collections
     await recountCollectionWallpapers(supabase);
+
+    if (overridesUpdated) {
+      await writeStorageJson(supabase, "metadata_overrides.json", overridesMap);
+    }
+
+    if (successful > 0) {
+      const auditLogs = await readStorageJson<MetadataAuditEntry[]>(
+        supabase,
+        "metadata_audit_log.json",
+        []
+      );
+      const list = Array.isArray(auditLogs) ? auditLogs : [];
+      list.unshift({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        action: `bulk_update_${bulkMode}`,
+        affectedCount: successful,
+        summary: `Updated ${successful} wallpaper(s) (mode: ${bulkMode})`,
+      });
+      await writeStorageJson(supabase, "metadata_audit_log.json", list.slice(0, 200));
+    }
 
     return NextResponse.json({
       summary: {

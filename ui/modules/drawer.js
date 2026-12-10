@@ -1,8 +1,48 @@
 // Details drawer panel component and actions binding
 import { store } from "../store.js";
-import { toFileUrl, showToast } from "./utils.js";
+import { resolveWallpaperSrc, showToast } from "./utils.js";
 import { renderCatalog, applyDynamicAccentColor, resetDynamicAccentColor } from "./gallery.js";
 import { checkReviewEligibility } from "./modal.js";
+
+function populateDrawerMonitorControls() {
+    const monitorSelect = document.getElementById("drawerMonitorSelect");
+    const fitSelect = document.getElementById("drawerFitSelect");
+    if (!monitorSelect) return;
+
+    const currentVal = monitorSelect.value || store.state.selectedMonitorId || "all";
+    monitorSelect.innerHTML = '<option value="all">All Monitors</option>';
+    (store.state.monitors || []).forEach((m) => {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = `${m.label || m.name} (${m.width}x${m.height})`;
+        monitorSelect.appendChild(opt);
+    });
+    monitorSelect.value = Array.from(monitorSelect.options).some(o => o.value === currentVal) ? currentVal : "all";
+    if (fitSelect && !fitSelect.value) fitSelect.value = "fill";
+}
+
+function isOfflineItem(imgData) {
+    return !!imgData && (imgData.downloadState === "available_offline" || !!imgData.path);
+}
+
+function updateDrawerDownloadButton(imgData) {
+    const btn = document.getElementById("drawerDownloadBtn");
+    if (!btn) return;
+    const state = imgData.downloadState || (imgData.path ? "available_offline" : "cloud_only");
+    if (state === "available_offline") {
+        btn.disabled = true;
+        btn.querySelector("span").textContent = "Available Offline";
+    } else if (state === "downloading") {
+        btn.disabled = true;
+        btn.querySelector("span").textContent = "Downloading...";
+    } else if (state === "download_failed") {
+        btn.disabled = false;
+        btn.querySelector("span").textContent = "Retry 4K Download";
+    } else {
+        btn.disabled = false;
+        btn.querySelector("span").textContent = "Download 4K Original";
+    }
+}
 
 // Open details panel
 export function openDetailDrawer(imgData) {
@@ -17,36 +57,37 @@ export function openDetailDrawer(imgData) {
     store.state.currentSelectedImage = imgData;
     detailDrawer.classList.remove("hidden");
 
-    if (drawerImage) drawerImage.src = toFileUrl(imgData.path);
-    if (drawerFileName) drawerFileName.textContent = imgData.filename;
-    if (drawerResolution) drawerResolution.textContent = "Loading...";
-    if (drawerSize) drawerSize.textContent = "Loading...";
+    populateDrawerMonitorControls();
+    updateDrawerDownloadButton(imgData);
 
+    const previewSrc = resolveWallpaperSrc(imgData, false);
+    if (drawerImage) drawerImage.src = previewSrc;
+    if (drawerFileName) drawerFileName.textContent = imgData.filename;
+    if (drawerResolution) drawerResolution.textContent = imgData.resolution || "Loading...";
+
+    const offlineReady = isOfflineItem(imgData);
+    const bytes = imgData.sizeBytes || imgData.fileSize || 0;
     if (drawerSize) {
-        if (imgData.sizeBytes && imgData.sizeBytes > 0) {
-            drawerSize.textContent = formatBytes(imgData.sizeBytes);
+        if (bytes > 0) {
+            drawerSize.textContent = formatBytes(bytes) + (offlineReady ? " (Offline)" : " (Cloud)");
         } else {
-            drawerSize.textContent = "Calculating...";
+            drawerSize.textContent = offlineReady ? "Offline Ready" : "Cloud Only (Thumbnail Preview)";
         }
     }
 
-    const tempImg = new Image();
-    tempImg.src = toFileUrl(imgData.path);
-    tempImg.onload = () => {
-        if (drawerResolution) drawerResolution.textContent = `${tempImg.naturalWidth} x ${tempImg.naturalHeight}`;
-        if (drawerSize && (!imgData.sizeBytes || imgData.sizeBytes <= 0)) {
-            const est = Math.round((tempImg.naturalWidth * tempImg.naturalHeight * 0.28));
-            drawerSize.textContent = formatBytes(est > 0 ? est : 2400000);
-        }
-    };
-    tempImg.onerror = () => {
-        if (drawerResolution) drawerResolution.textContent = "1920 x 1080 (HD)";
-        if (drawerSize && (!imgData.sizeBytes || imgData.sizeBytes <= 0)) {
-            drawerSize.textContent = "2.1 MB";
-        }
-    };
+    if (!imgData.resolution) {
+        const tempImg = new Image();
+        tempImg.src = previewSrc;
+        tempImg.onload = () => {
+            if (drawerResolution && store.state.currentSelectedImage?.filename === imgData.filename) {
+                drawerResolution.textContent = offlineReady
+                    ? `${tempImg.naturalWidth} x ${tempImg.naturalHeight}`
+                    : `${tempImg.naturalWidth} x ${tempImg.naturalHeight} (Preview)`;
+            }
+        };
+    }
 
-    const hash = imgData.filename.split(".")[0];
+    const hash = imgData.hash || imgData.filename.split(".")[0];
     const meta = store.state.localMetadata.wallpaper_metadata[hash] || { collection_id: null, collection_ids: [], tags: [], file_name: null };
 
     if (drawerFileName && meta.file_name) {
@@ -54,10 +95,16 @@ export function openDetailDrawer(imgData) {
     }
 
     const collectionIds = Array.isArray(meta.collection_ids) ? meta.collection_ids : (meta.collection_id ? [meta.collection_id] : []);
-    const matchedCols = store.state.localMetadata.collections.filter(c => collectionIds.includes(Number(c.id)));
+    const matchedCols = (store.state.localMetadata.collections || []).filter(c => collectionIds.includes(Number(c.id)));
     const collectionNames = matchedCols.map(c => c.name).join(", ");
+    const catLabel = imgData.primaryCategory || meta.primary_category || "";
 
-    if (drawerCollectionText) drawerCollectionText.textContent = collectionNames || "None / Select Collection";
+    if (drawerCollectionText) {
+        const parts = [];
+        if (catLabel) parts.push(catLabel);
+        if (collectionNames) parts.push(collectionNames);
+        drawerCollectionText.textContent = parts.join(" · ") || "Uncategorized";
+    }
 
 
     // Dynamic color accent sync
@@ -134,104 +181,84 @@ function formatBytes(bytes, decimals = 2) {
 // Bind action events
 export function initDrawer() {
     const drawerApplyBtn = document.getElementById("drawerApplyBtn");
-    const drawerRotateBtn = document.getElementById("drawerRotateBtn");
+    const drawerDownloadBtn = document.getElementById("drawerDownloadBtn");
     const drawerFavBtn = document.getElementById("drawerFavBtn");
     const drawerDeleteBtn = document.getElementById("drawerDeleteBtn");
     const closeDrawerBtn = document.getElementById("closeDrawerBtn");
+    const monitorSelect = document.getElementById("drawerMonitorSelect");
+    const rotationGroup = document.getElementById("drawerRotationGroup");
 
-    if (drawerRotateBtn) {
-        drawerRotateBtn.addEventListener("click", async () => {
-            if (!store.state.currentSelectedImage) return;
+    let selectedRotationDeg = 0;
+
+    if (monitorSelect) {
+        monitorSelect.addEventListener("change", () => {
+            store.state.selectedMonitorId = monitorSelect.value;
+        });
+    }
+
+    if (rotationGroup) {
+        rotationGroup.querySelectorAll(".rot-chip").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                rotationGroup.querySelectorAll(".rot-chip").forEach(c => c.classList.remove("active"));
+                chip.classList.add("active");
+                selectedRotationDeg = Number(chip.dataset.deg || 0);
+            });
+        });
+    }
+
+    if (drawerDownloadBtn) {
+        drawerDownloadBtn.addEventListener("click", async () => {
             const currentImg = store.state.currentSelectedImage;
-            drawerRotateBtn.disabled = true;
-            const origContent = drawerRotateBtn.innerHTML;
-            drawerRotateBtn.innerHTML = `
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="spin">
-                    <line x1="12" y1="2" x2="12" y2="6"></line>
-                    <line x1="12" y1="18" x2="12" y2="22"></line>
-                    <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line>
-                    <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line>
-                    <line x1="2" y1="12" x2="6" y2="12"></line>
-                    <line x1="18" y1="12" x2="22" y2="12"></line>
-                    <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line>
-                    <line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line>
-                </svg>
-                <span>Rotating...</span>
-            `;
-
+            if (!currentImg) return;
+            const hash = currentImg.hash || currentImg.filename.split(".")[0];
+            drawerDownloadBtn.disabled = true;
+            drawerDownloadBtn.querySelector("span").textContent = "Downloading...";
             try {
-                const res = await window.api.rotateWallpaper(currentImg.path, 90);
-                if (res && res.success) {
-                    const cacheBuster = `?t=${Date.now()}`;
-                    const newUrl = toFileUrl(currentImg.path) + cacheBuster;
-
-                    // Update drawer preview image and dimensions
-                    const drawerImage = document.getElementById("drawerImage");
-                    const drawerResolution = document.getElementById("drawerResolution");
-                    if (drawerImage) drawerImage.src = newUrl;
-                    if (drawerResolution && res.width && res.height) {
-                        drawerResolution.textContent = `${res.width} x ${res.height}`;
-                    }
-
-                    // Refresh image everywhere in DOM (catalog cards, thumbnails)
-                    const encName = encodeURIComponent(currentImg.filename);
-                    document.querySelectorAll("img").forEach(imgEl => {
-                        if (imgEl.src && (imgEl.src.includes(encName) || imgEl.src.includes(currentImg.filename))) {
-                            imgEl.src = newUrl;
-                        }
-                    });
-
-                    // If active wallpaper, update Now Playing card & dynamic ambient hue
-                    if (store.state.settings && store.state.settings.activeWallpaper === currentImg.path) {
-                        import("./controlPanel.js").then(m => m.updateNowPlayingCard(currentImg));
-                    }
-
-                    showToast("Wallpaper rotated 90° clockwise", "success");
-                }
+                await window.api.enqueueWallpapers([hash]);
+                showToast("Queued 4K original for offline download", "info");
             } catch (err) {
-                showToast("Failed to rotate wallpaper: " + (err.message || "Unknown error"), "error");
-            } finally {
-                drawerRotateBtn.disabled = false;
-                drawerRotateBtn.innerHTML = origContent;
+                showToast("Failed to queue download: " + err.message, "error");
+                drawerDownloadBtn.disabled = false;
+                drawerDownloadBtn.querySelector("span").textContent = "Download 4K Original";
             }
         });
     }
 
     if (drawerApplyBtn) {
         drawerApplyBtn.addEventListener("click", async () => {
-            if (!store.state.currentSelectedImage) return;
+            const currentImg = store.state.currentSelectedImage;
+            if (!currentImg) return;
+            const hash = currentImg.hash || currentImg.filename.split(".")[0];
+            const monitorId = document.getElementById("drawerMonitorSelect")?.value || "all";
+            const fitMode = document.getElementById("drawerFitSelect")?.value || "fill";
+
             drawerApplyBtn.disabled = true;
-            drawerApplyBtn.innerHTML = `
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="spin">
-                    <line x1="12" y1="2" x2="12" y2="6"></line>
-                    <line x1="12" y1="18" x2="12" y2="22"></line>
-                    <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line>
-                    <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line>
-                    <line x1="2" y1="12" x2="6" y2="12"></line>
-                    <line x1="18" y1="12" x2="22" y2="12"></line>
-                    <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line>
-                    <line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line>
-                </svg>
-                <span>Applying...</span>
-            `;
+            drawerApplyBtn.querySelector("span").textContent = isOfflineItem(currentImg) ? "Applying..." : "Downloading & Applying...";
             try {
-                await window.api.setWallpaper(store.state.currentSelectedImage.path);
-                showToast("Desktop wallpaper applied!", "success");
+                if (window.api.applyWallpaperToMonitor) {
+                    const res = await window.api.applyWallpaperToMonitor({
+                        monitorId,
+                        path: currentImg.path || "",
+                        hash,
+                        rotationDeg: selectedRotationDeg,
+                        fitMode
+                    });
+                    if (res && res.error) {
+                        throw new Error(res.error);
+                    }
+                    showToast(`Applied wallpaper to ${monitorId === "all" ? "all displays" : monitorId}!`, "success");
+                } else {
+                    await window.api.setWallpaper(currentImg.path);
+                    showToast("Desktop wallpaper applied!", "success");
+                }
                 store.state.settings = await window.api.getSettings();
-                import("./controlPanel.js").then(m => m.updateNowPlayingCard(store.state.currentSelectedImage));
+                import("./controlPanel.js").then(m => m.updateNowPlayingCard(currentImg));
                 checkReviewEligibility();
-            } catch {
-                showToast("Failed to apply wallpaper", "error");
+            } catch (err) {
+                showToast("Failed to apply wallpaper: " + err.message, "error");
             }
             drawerApplyBtn.disabled = false;
-            drawerApplyBtn.innerHTML = `
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
-                    <line x1="8" y1="21" x2="16" y2="21"></line>
-                    <line x1="12" y1="17" x2="12" y2="21"></line>
-                </svg>
-                <span>Apply Wallpaper</span>
-            `;
+            drawerApplyBtn.querySelector("span").textContent = "Apply to Display";
         });
     }
 

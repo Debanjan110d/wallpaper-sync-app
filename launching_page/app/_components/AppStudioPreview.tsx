@@ -119,7 +119,7 @@ export default function AppStudioPreview() {
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <Image src="/logo.png" alt="App Icon" width={16} height={16} />
           <span style={{ fontSize: "0.78rem", fontWeight: 700, letterSpacing: "-0.2px" }}>
-            Wallpaper Sync v5.2.1 — Desktop Wallpaper Manager
+            Wallpaper Sync v6.0.0 — Rust &amp; Tauri Studio
           </span>
         </div>
 
@@ -446,7 +446,7 @@ export default function AppStudioPreview() {
             <span>🛡️</span>
             <div>
               <div style={{ fontWeight: 700 }}>Watchdog Active</div>
-              <div style={{ color: mutedColor, fontSize: "0.6rem" }}>44.9 MB RAM · 0.1% CPU</div>
+              <div style={{ color: mutedColor, fontSize: "0.6rem" }}>Tauri + Rust · 0.1% CPU</div>
             </div>
           </div>
         </div>
