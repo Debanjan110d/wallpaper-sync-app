@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod catalog;
 pub mod commands;
 pub mod config;
@@ -54,17 +55,14 @@ pub fn run() {
             tray::setup_tray(&handle)?;
             println!("[tauri] tray setup complete");
 
-            // 2. Register autostart cleanly in release builds
+            // 2. Register & migrate Windows autostart cleanly (release builds)
             #[cfg(not(debug_assertions))]
             {
-                use tauri_plugin_autostart::ManagerExt;
-                let mut s = load_settings();
-                if !s.startup_registered {
-                    if let Ok(()) = handle.autolaunch().enable() {
-                        s.startup_registered = true;
-                        let _ = crate::settings::save_settings(&s);
-                    }
-                }
+                let status = autostart::sync_startup_on_boot(&handle);
+                println!(
+                    "[tauri] startup state: registered={} enabled={} approved={}",
+                    status.registered, status.enabled, status.approved_by_windows
+                );
             }
 
             // 3. Ensure dashboard window visibility matches launch mode
@@ -189,6 +187,9 @@ pub fn run() {
             commands::update_sync_interval,
             commands::toggle_notify_wallpapers,
             commands::toggle_notify_updates,
+            commands::toggle_sync_on_startup,
+            commands::get_startup_status,
+            commands::toggle_startup,
             commands::toggle_selection,
             commands::upload_wallpapers,
             commands::delete_wallpaper,

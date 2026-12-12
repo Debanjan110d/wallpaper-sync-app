@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Wallpaper Sync v5.2.1 - Desktop Wallpaper Manager</title>
+    <title>Wallpaper Sync v6.0.1 - Desktop Wallpaper Manager</title>
     <link rel="stylesheet" href="style.css">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
@@ -39,7 +39,7 @@
                             <span class="brand-name">Wallpaper Sync</span>
                         </div>
                         <div class="brand-meta-row">
-                            <span class="version-badge">v6.0.0</span>
+                            <span class="version-badge">v6.0.1</span>
                             <span class="brand-subtitle">Manager</span>
                         </div>
                     </div>
@@ -289,7 +289,7 @@
                             </div>
 
                             <div class="notif-footer">
-                                <span>Wallpaper Sync v6.0.0</span>
+                                <span>Wallpaper Sync v6.0.1</span>
                                 <button class="notif-footer-link" id="notifOpenSettingsBtn" type="button">Studio Controls</button>
                             </div>
                         </div>
@@ -326,16 +326,6 @@
 
             <!-- Scrollable Viewport Body -->
             <div class="dashboard-scrollable-body" id="dashboardBody">
-
-                <!-- Live OTA Dynamic Remote Announcement Banner -->
-                <div id="remoteAppBanner" class="remote-app-banner hidden" role="alert">
-                    <div class="remote-banner-content">
-                        <span class="remote-banner-badge" id="remoteBannerBadge">📢 ANNOUNCEMENT</span>
-                        <span class="remote-banner-text" id="remoteBannerText"></span>
-                        <button id="remoteBannerActionBtn" class="remote-banner-btn hidden" type="button">View Details</button>
-                    </div>
-                    <button id="closeRemoteBannerBtn" class="remote-banner-close-btn" type="button" aria-label="Dismiss banner">✕</button>
-                </div>
 
                 <!-- Centralized Download Queue Bar -->
                 <div id="downloadQueueBar" class="download-queue-bar hidden" role="region" aria-label="Wallpaper download progress">
@@ -1030,6 +1020,17 @@
                     <div style="display: flex; flex-direction: column; gap: 12px;">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div>
+                                <div style="font-size: 13px; font-weight: 600; color: var(--text-main);">Start Automatically with Windows</div>
+                                <div id="settingStartupStatusSub" style="font-size: 11.5px; color: var(--text-muted);">Registers Wallpaper Sync in Windows Startup Apps (--startup to tray)</div>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="settingOpenAtLoginToggle" />
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+
+                        <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: 10px;">
+                            <div>
                                 <div style="font-size: 13px; font-weight: 600; color: var(--text-main);">Auto-Sync Wallpapers</div>
                                 <div style="font-size: 11.5px; color: var(--text-muted);">Automatically download newly published 4K wallpapers in the background</div>
                             </div>
@@ -1177,12 +1178,12 @@
                     </h4>
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
                         <div>
-                            <div id="settingUpdateTitle" style="font-size: 13px; font-weight: 600; color: var(--text-main);">Wallpaper Sync v6.0.0</div>
+                            <div id="settingUpdateTitle" style="font-size: 13px; font-weight: 600; color: var(--text-main);">Wallpaper Sync v6.0.1</div>
                             <div id="settingUpdateStatusLabel" style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">Checking release status...</div>
                         </div>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             <button id="settingCheckUpdatesBtn" class="primary-btn btn-secondary" type="button" style="padding: 6px 12px; font-size: 12px;">Check for Updates</button>
-                            <button id="settingDownloadUpdateBtn" class="primary-btn hidden" type="button" style="padding: 6px 12px; font-size: 12px;">Download Update</button>
+                            <button id="settingDownloadUpdateBtn" class="primary-btn hidden" type="button" style="padding: 6px 12px; font-size: 12px;">Download &amp; Install</button>
                             <button id="settingInstallUpdateBtn" class="primary-btn hidden" type="button" style="padding: 6px 12px; font-size: 12px;">Install &amp; Restart</button>
                             <button id="settingResetIgnoredUpdateBtn" class="primary-btn btn-secondary hidden" type="button" style="padding: 6px 12px; font-size: 12px;">Unignore Version</button>
                         </div>

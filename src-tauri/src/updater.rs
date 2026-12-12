@@ -53,6 +53,9 @@ pub fn compare_semver(v1: &str, v2: &str) -> i8 {
     let parse = |s: &str| -> Vec<u64> {
         s.trim()
             .trim_start_matches(['v', 'V'])
+            .split(['-', '+'])
+            .next()
+            .unwrap_or("")
             .split('.')
             .map(|p| p.parse::<u64>().unwrap_or(0))
             .collect()
@@ -377,6 +380,67 @@ pub async fn install_update(app: Option<&AppHandle>) -> Result<(), String> {
     if let Some(ref installer) = st.installer_path {
         let p = PathBuf::from(installer);
         if p.exists() {
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+                let pid = std::process::id();
+                let current_exe = std::env::current_exe()
+                    .map(|e| e.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let installer_escaped = p.to_string_lossy().replace('\'', "''");
+                let relaunch_escaped = current_exe.replace('\'', "''");
+                let script_path = std::env::temp_dir().join("wallpaper-sync-seamless-update.ps1");
+
+                let script_body = format!(
+                    concat!(
+                        "$ErrorActionPreference = 'SilentlyContinue'\n",
+                        "Wait-Process -Id {pid} -Timeout 12 -ErrorAction SilentlyContinue\n",
+                        "Start-Sleep -Milliseconds 350\n",
+                        "$p = Start-Process -FilePath '{installer}' -ArgumentList '/S' -Wait -PassThru\n",
+                        "if ($p -and $p.ExitCode -eq 0) {{\n",
+                        "  $target = '{relaunch}'\n",
+                        "  $defaultInst = Join-Path $env:LOCALAPPDATA 'Wallpaper Sync App\\wallpaper-sync-app.exe'\n",
+                        "  if (Test-Path $defaultInst) {{ $target = $defaultInst }}\n",
+                        "  if (-not [string]::IsNullOrWhiteSpace($target) -and (Test-Path $target)) {{\n",
+                        "    Start-Process -FilePath $target\n",
+                        "  }}\n",
+                        "}} else {{\n",
+                        "  Start-Process -FilePath '{installer}'\n",
+                        "}}\n",
+                        "Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\n"
+                    ),
+                    pid = pid,
+                    installer = installer_escaped,
+                    relaunch = relaunch_escaped
+                );
+
+                if fs::write(&script_path, script_body).is_ok() {
+                    let spawned = Command::new("powershell.exe")
+                        .args([
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-WindowStyle",
+                            "Hidden",
+                            "-ExecutionPolicy",
+                            "Bypass",
+                            "-File",
+                            &script_path.to_string_lossy(),
+                        ])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn();
+
+                    if spawned.is_ok() {
+                        if let Some(h) = app {
+                            h.exit(0);
+                        }
+                        return Ok(());
+                    }
+                }
+            }
+
+            // Fallback direct launch
             Command::new(&p)
                 .spawn()
                 .map_err(|e| format!("Failed to launch installer: {}", e))?;
@@ -387,4 +451,17 @@ pub async fn install_update(app: Option<&AppHandle>) -> Result<(), String> {
         }
     }
     Err("Downloaded installer not found. Please download the update first.".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compare_semver;
+
+    #[test]
+    fn test_compare_semver_patch_and_prerelease() {
+        assert_eq!(compare_semver("v6.0.1", "6.0.0"), 1);
+        assert_eq!(compare_semver("6.0.0", "v6.0.1"), -1);
+        assert_eq!(compare_semver("v6.0.1", "6.0.1"), 0);
+        assert_eq!(compare_semver("v6.0.1-rc.1", "6.0.0"), 1);
+    }
 }

@@ -576,67 +576,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
-    // Live OTA Dynamic Remote Configuration Handler
+    // Live OTA Dynamic Remote Configuration Handler (banner removed; keeps seasonal theme tint)
     function applyRemoteConfig(config) {
         if (!config || typeof config !== "object") return;
-
-        const bannerEl = document.getElementById("remoteAppBanner");
-        const badgeEl = document.getElementById("remoteBannerBadge");
-        const textEl = document.getElementById("remoteBannerText");
-        const actionBtn = document.getElementById("remoteBannerActionBtn");
-        const closeBtn = document.getElementById("closeRemoteBannerBtn");
-
-        if (bannerEl && config.banner) {
-            const b = config.banner;
-            const dismissedKey = "dismissed_remote_banner_" + (b.id || "default");
-            const isDismissed = sessionStorage.getItem(dismissedKey) === "true";
-
-            if (b.enabled && b.text && !isDismissed) {
-                bannerEl.classList.remove("hidden");
-                if (textEl) textEl.textContent = b.text;
-
-                if (badgeEl) {
-                    badgeEl.className = "remote-banner-badge";
-                    if (b.type === "warning") {
-                        badgeEl.classList.add("type-warning");
-                        badgeEl.textContent = "⚠️ NOTICE";
-                    } else if (b.type === "success") {
-                        badgeEl.classList.add("type-success");
-                        badgeEl.textContent = "🎉 NEW";
-                    } else if (b.type === "purple") {
-                        badgeEl.classList.add("type-purple");
-                        badgeEl.textContent = "✨ HIGHLIGHT";
-                    } else {
-                        badgeEl.textContent = "📢 ANNOUNCEMENT";
-                    }
-                }
-
-                if (actionBtn) {
-                    if (b.actionUrl) {
-                        actionBtn.classList.remove("hidden");
-                        actionBtn.textContent = b.actionLabel || "View Details";
-                        actionBtn.onclick = () => {
-                            if (window.api && window.api.openExternalUrl) {
-                                window.api.openExternalUrl(b.actionUrl);
-                            } else {
-                                window.open(b.actionUrl, "_blank");
-                            }
-                        };
-                    } else {
-                        actionBtn.classList.add("hidden");
-                    }
-                }
-
-                if (closeBtn) {
-                    closeBtn.onclick = () => {
-                        bannerEl.classList.add("hidden");
-                        sessionStorage.setItem(dismissedKey, "true");
-                    };
-                }
-            } else {
-                bannerEl.classList.add("hidden");
-            }
-        }
 
         // Apply seasonal theme tint if enabled
         if (config.seasonalTheme && config.seasonalTheme.enabled && config.seasonalTheme.primary) {
@@ -1055,7 +997,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const progLabel = document.getElementById("updatePromptProgressLabel");
 
         if (titleEl) titleEl.textContent = `Wallpaper Sync v${state.version} Available`;
-        if (metaEl) metaEl.textContent = `Installed: v${state.currentVersion || "6.0.0"} → Latest: v${state.version}`;
+        if (metaEl) metaEl.textContent = `Installed: v${state.currentVersion || "6.0.1"} → Latest: v${state.version}`;
         if (notesEl) notesEl.textContent = state.notes || "Includes performance improvements, bug fixes, and stability enhancements.";
 
         if (progWrap) {
@@ -1108,14 +1050,25 @@ document.addEventListener("DOMContentLoaded", async () => {
             const st = await window.api.getUpdateState();
             if (st?.downloaded) {
                 try {
+                    actionBtn.disabled = true;
+                    actionBtn.textContent = "Installing & Restarting...";
                     await window.api.installUpdate();
                 } catch (e) {
+                    actionBtn.disabled = false;
+                    actionBtn.textContent = "Install & Restart Now";
                     showToast("Install failed: " + e.message, "error");
                 }
             } else {
                 try {
-                    await window.api.downloadUpdate();
+                    actionBtn.disabled = true;
+                    const downloadedState = await window.api.downloadUpdate();
+                    if (downloadedState?.downloaded && window.api.installUpdate) {
+                        actionBtn.textContent = "Installing & Restarting...";
+                        showToast("Update downloaded — launching installer...", "success");
+                        await window.api.installUpdate();
+                    }
                 } catch (e) {
+                    actionBtn.disabled = false;
                     showToast("Update download failed: " + e.message, "error");
                 }
             }

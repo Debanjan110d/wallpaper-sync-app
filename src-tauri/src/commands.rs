@@ -1,3 +1,4 @@
+use crate::autostart::{self, StartupStatus};
 use crate::catalog::{self, build_catalog_items, CatalogWallpaperItem, DownloadState};
 use crate::config;
 use crate::diagnostics::{self, DiagnosticsSummary};
@@ -45,7 +46,13 @@ pub fn is_packaged() -> bool {
 
 #[tauri::command]
 pub fn get_settings() -> AppSettings {
-    load_settings()
+    let mut s = load_settings();
+    let live_startup = autostart::get_live_startup_state();
+    if live_startup.supported && s.startup_registered != live_startup.enabled {
+        s.startup_registered = live_startup.enabled;
+        s.open_at_login = live_startup.enabled;
+    }
+    s
 }
 
 #[tauri::command]
@@ -607,6 +614,24 @@ pub fn toggle_notify_updates(enabled: bool) -> Result<Value, String> {
 }
 
 #[tauri::command]
+pub fn toggle_sync_on_startup(enabled: bool) -> Result<Value, String> {
+    let mut s = load_settings();
+    s.sync_on_startup = enabled;
+    save_settings(&s)?;
+    Ok(serde_json::json!({ "success": true, "syncOnStartup": s.sync_on_startup }))
+}
+
+#[tauri::command]
+pub fn get_startup_status() -> StartupStatus {
+    autostart::get_live_startup_state()
+}
+
+#[tauri::command]
+pub fn toggle_startup(app: AppHandle, enabled: bool) -> Result<StartupStatus, String> {
+    autostart::set_startup_enabled(Some(&app), enabled)
+}
+
+#[tauri::command]
 pub fn toggle_selection(absolute_path: String, is_selected: bool) -> Result<(), String> {
     let mut s = load_settings();
     if is_selected {
@@ -857,6 +882,7 @@ pub async fn perform_health_check(app: AppHandle) -> Value {
 
     let healthy = corrupted_files == 0 && (active_wallpaper_valid || readable_files == 0);
 
+    let live_startup = autostart::get_live_startup_state();
     serde_json::json!({
         "healthy": healthy,
         "totalFiles": total_files,
@@ -870,7 +896,7 @@ pub async fn perform_health_check(app: AppHandle) -> Value {
             "enabled": wd.enabled,
             "recoveryCount": wd.recovery_count
         },
-        "autoStartEnabled": s.startup_registered,
+        "autoStartEnabled": if live_startup.supported { live_startup.enabled } else { s.startup_registered },
         "networkOnline": network_online,
         "pingMs": ping_ms,
         "memoryRssMB": current_process_rss_mb(),
@@ -914,6 +940,10 @@ pub async fn fix_health_issue(app: AppHandle, action: String) -> Result<Value, S
                 fixed_active = true;
             }
         }
+    }
+
+    if action == "enable_startup" || action == "optimize-all" {
+        let _ = autostart::set_startup_enabled(Some(&app), true);
     }
 
     Ok(serde_json::json!({ "success": true, "cleaned": cleaned, "fixedActive": fixed_active }))

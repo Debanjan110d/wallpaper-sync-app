@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.0.1 (v6.0.1) — 2026-12-12
+
+### Windows Startup Registration, Seamless Self-Updater & UI Cleanup
+- **Windows Startup Apps Registration & Bi-Directional Sync (`src-tauri/src/autostart.rs`):**
+  - Automatically migrates and cleans up legacy Electron startup registry entries (`electron.app.Wallpaper Sync App`) and registers `Wallpaper Sync App` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` + `Explorer\StartupApproved\Run`.
+  - Shows **Wallpaper Sync App** cleanly inside Windows Settings -> Apps -> Startup and Task Manager -> Startup apps so users can turn it on/off either in Windows or from the new **Start Automatically with Windows** toggle inside Settings.
+  - Defaults auto-startup ON during initial v6.0.1 migration/installation while honoring explicit Windows or Settings opt-out afterward.
+- **Seamless One-Click In-App Self-Updater (`src-tauri/src/updater.rs`, `ui/app.js`, `ui/modules/modal.js`):**
+  - Clicking **Download & Install** now streams the latest installer and automatically triggers a silent detached NSIS upgrade (`/S`) with automatic app relaunch once the current process exits cleanly (with interactive installer fallback if cancelled).
+  - Updated semver parser to ignore prerelease suffixes and persisted `syncOnStartup` toggle changes cleanly.
+- **Dashboard Cleanup:**
+  - Removed the legacy OTA announcement banner strip (`#remoteAppBanner`) from the main dashboard viewport.
+
 ## 6.0.0 (v6.0.0) — 2026-12-10
 
 ### Tauri v2 + Rust Rewrite, Personalized Onboarding, Centralized Download Manager & Multi-Monitor Engine

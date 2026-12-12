@@ -151,10 +151,14 @@ pub struct AppSettings {
     pub telemetry_prompted: bool,
     #[serde(default)]
     pub last_telemetry_sent: u64,
+    #[serde(default = "default_true")]
+    pub open_at_login: bool,
     #[serde(default)]
     pub startup_registered: bool,
     #[serde(default)]
     pub startup_registered_exec_path: String,
+    #[serde(default)]
+    pub startup_v6_migrated: bool,
 
     // v6 Onboarding, Selective Sync & Multi-Monitor fields
     #[serde(default)]
@@ -206,8 +210,10 @@ impl Default for AppSettings {
             telemetry_enabled: false,
             telemetry_prompted: false,
             last_telemetry_sent: 0,
+            open_at_login: true,
             startup_registered: false,
             startup_registered_exec_path: String::new(),
+            startup_v6_migrated: false,
             onboarding_completed: false,
             starter_pack_completed: false,
             preferred_categories: Vec::new(),

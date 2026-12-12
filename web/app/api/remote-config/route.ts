@@ -53,15 +53,15 @@ export interface RemoteConfig {
 }
 
 const DEFAULT_CONFIG: RemoteConfig = {
-  version: "6.0.0",
+  version: "6.0.1",
   updatedAt: new Date().toISOString(),
   banner: {
-    enabled: true,
-    id: "banner-v600",
-    text: "Wallpaper Sync v6.0.0: Powered by Rust & Tauri v2 with personalized starter packs, thumbnail cloud browsing, and multi-monitor orientation controls.",
+    enabled: false,
+    id: "banner-v601",
+    text: "",
     type: "info",
     actionLabel: "View Docs",
-    actionUrl: "https://wallpaper-sync-app.vercel.app/docs",
+    actionUrl: "https://wallpaper-sync-app-pyu4.vercel.app/docs",
     dismissible: true,
   },
   spotlightCollection: "Anime Art",

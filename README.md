@@ -1,4 +1,4 @@
-# Wallpaper Sync (v6.0.0)
+# Wallpaper Sync (v6.0.1)
 
 <p align="center">
   <img src="ui/icon.png" alt="Wallpaper Sync Logo" width="140" height="140" />
@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  <a href="https://wallpaper-sync-app-pyu4.vercel.app/">
+    <img src="https://img.shields.io/badge/Website-wallpaper--sync--app-e89b5b?style=flat-square" alt="Product Website" />
+  </a>
+  &nbsp;
   <a href="https://github.com/Debanjan110d/wallpaper-sync-app/releases">
     <img src="https://img.shields.io/github/v/release/Debanjan110d/wallpaper-sync-app?color=7c3aed&label=Release&style=flat-square" alt="GitHub release" />
   </a>

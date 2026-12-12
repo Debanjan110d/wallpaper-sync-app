@@ -15,7 +15,7 @@ pub fn open_or_focus_main_window(app: &AppHandle) {
 
     // Zero-waste tray mode: recreate lightweight WebView2 window on demand when closed previously
     if let Ok(builder) = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Wallpaper Sync v6.0.0 - Desktop Wallpaper Manager")
+        .title("Wallpaper Sync v6.0.1 - Desktop Wallpaper Manager")
         .inner_size(1220.0, 820.0)
         .min_inner_size(860.0, 600.0)
         .center()

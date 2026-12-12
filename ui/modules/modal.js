@@ -202,6 +202,8 @@ export async function syncSettingsModalValues() {
         const settings = await window.api.getSettings();
         if (!settings) return;
 
+        const openAtLoginToggle = document.getElementById("settingOpenAtLoginToggle");
+        const startupStatusSub = document.getElementById("settingStartupStatusSub");
         const autoSyncToggle = document.getElementById("settingAutoSyncToggle");
         const syncStartupToggle = document.getElementById("settingSyncStartupToggle");
         const syncIntervalSelect = document.getElementById("settingSyncIntervalSelect");
@@ -210,6 +212,21 @@ export async function syncSettingsModalValues() {
         const dirPathEl = document.getElementById("settingWallpaperDirPath");
         const lastSyncLabel = document.getElementById("settingLastSyncLabel");
 
+        if (openAtLoginToggle) {
+            if (window.api.getStartupStatus) {
+                const st = await window.api.getStartupStatus();
+                openAtLoginToggle.checked = !!st?.enabled;
+                if (startupStatusSub) {
+                    startupStatusSub.textContent = st?.enabled
+                        ? "Enabled — appears in Windows Startup Apps (--startup to tray)"
+                        : st?.registered
+                            ? "Registered in Windows Startup Apps (currently toggled Off)"
+                            : "Disabled — toggle on to launch quietly in tray on Windows sign-in";
+                }
+            } else {
+                openAtLoginToggle.checked = settings.startupRegistered !== false;
+            }
+        }
         if (autoSyncToggle) autoSyncToggle.checked = settings.autoSync !== false;
         if (syncStartupToggle) syncStartupToggle.checked = settings.syncOnStartup !== false;
         if (syncIntervalSelect) {
@@ -286,6 +303,8 @@ export function syncSettingsUpdateState(st, settings = null) {
 export function initSettingsModal() {
     const closeBtn = document.getElementById("closeSettingsModalBtn");
     const backdrop = document.getElementById("settingsModalBackdrop");
+    const openAtLoginToggle = document.getElementById("settingOpenAtLoginToggle");
+    const startupStatusSub = document.getElementById("settingStartupStatusSub");
     const autoSyncToggle = document.getElementById("settingAutoSyncToggle");
     const syncStartupToggle = document.getElementById("settingSyncStartupToggle");
     const syncIntervalSelect = document.getElementById("settingSyncIntervalSelect");
@@ -298,6 +317,34 @@ export function initSettingsModal() {
     if (closeBtn) closeBtn.addEventListener("click", closeSettingsModal);
     if (backdrop) backdrop.addEventListener("click", closeSettingsModal);
 
+    if (openAtLoginToggle && window.api.toggleStartup) {
+        openAtLoginToggle.addEventListener("change", async (e) => {
+            const desired = !!e.target.checked;
+            openAtLoginToggle.disabled = true;
+            try {
+                const res = await window.api.toggleStartup(desired);
+                const enabled = !!res?.enabled;
+                openAtLoginToggle.checked = enabled;
+                if (startupStatusSub) {
+                    startupStatusSub.textContent = enabled
+                        ? "Enabled — appears in Windows Startup Apps (--startup to tray)"
+                        : "Registered in Windows Startup Apps (currently toggled Off)";
+                }
+                showToast(
+                    enabled
+                        ? "Windows Startup enabled cleanly"
+                        : "Windows Startup disabled cleanly",
+                    "info"
+                );
+            } catch (err) {
+                openAtLoginToggle.checked = !desired;
+                showToast("Could not update Windows Startup setting: " + err.message, "error");
+            } finally {
+                openAtLoginToggle.disabled = false;
+            }
+        });
+    }
+
     if (autoSyncToggle) {
         autoSyncToggle.addEventListener("change", async (e) => {
             await window.api.toggleAutoSync(e.target.checked);
@@ -309,8 +356,10 @@ export function initSettingsModal() {
 
     if (syncStartupToggle) {
         syncStartupToggle.addEventListener("change", async (e) => {
-            const settings = await window.api.getSettings();
-            settings.syncOnStartup = e.target.checked;
+            if (window.api.toggleSyncOnStartup) {
+                await window.api.toggleSyncOnStartup(e.target.checked);
+            }
+            showToast(e.target.checked ? "Sync on launch enabled" : "Sync on launch disabled", "info");
         });
     }
 
@@ -483,9 +532,13 @@ export function initSettingsModal() {
         dlUpBtn.addEventListener("click", async () => {
             dlUpBtn.disabled = true;
             try {
-                await window.api.downloadUpdate();
+                const downloadedState = await window.api.downloadUpdate();
+                if (downloadedState?.downloaded && window.api.installUpdate) {
+                    showToast("Update ready — launching installer & restarting...", "success");
+                    await window.api.installUpdate();
+                }
             } catch (e) {
-                showToast("Update download failed: " + e.message, "error");
+                showToast("Update failed: " + e.message, "error");
             } finally {
                 dlUpBtn.disabled = false;
             }
