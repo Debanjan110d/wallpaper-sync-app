@@ -1,6 +1,6 @@
 {
   "name": "wallpaper-app",
-  "version": "6.0.1",
+  "version": "6.1.0",
   "description": "Ultra-lightweight Rust/Tauri desktop companion for syncing, browsing, and managing multi-monitor 4K wallpapers.",
   "scripts": {
     "dev": "npx @tauri-apps/cli@^2 dev",

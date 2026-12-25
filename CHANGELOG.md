@@ -1,5 +1,31 @@
 # Changelog
 
+## 6.1.0 (v6.1.0) — 2026-12-26
+
+### Download Manager Overhaul, Non-Destructive Image Enhancement Layer, Live Wallpaper Engine & Instagram Staging Inbox
+- **Download Manager Overhaul & "Download All Remaining" (`src-tauri/src/download_manager.rs`, `commands.rs`, `ui/modules/onboarding.js`, `gallery.js`):**
+  - Added smart multi-candidate URL chain (`build_candidate_urls`): strips ImageKit transform parameters (`?tr=...`) to preserve unmodified original bytes and automatically falls back to percent-encoded Supabase public storage origin on HTTP `400/403/404/410/5xx`, SHA-256 mismatch, empty/corrupt payload, or transient network errors.
+  - Prevented false permanent blacklisting (files are only ignored when **all** candidates including origin return `404/410`).
+  - Upgraded HTTP streaming client (`connect_timeout: 15s`, `read_timeout: 35s`, `tcp_keepalive: 30s`, concurrency `4`), atomic corrupt-file replacement (`< 512` bytes), persistent queue updates on every item transition, accurate retry attempt tracking, and offline DNS log suppression.
+  - Added **`Download Remaining (N)`** button in both the Catalog Filter Bar and `#downloadQueueBar`, **`Errors (N)`** expandable failure inspector, **`Retry Failed`**, **`Clear Failed`**, and upgraded **`Force Cloud Re-Sync`** in Settings.
+- **Hardened Desktop Wallpaper Setting (`src-tauri/src/wallpaper_engine.rs`, `slideshow.rs`, `watchdog.rs`, `settings.rs`, `ui/modules/drawer.js`):**
+  - Added automatic `.webp` → cached `.jpg` conversion (`ensure_windows_compatible_wallpaper`) so Windows 10/11 desktops apply WebP wallpapers reliably without modifying originals.
+  - Added resilient multi-monitor apply with Win32 `SystemParametersInfoW` + Registry `WallpaperStyle`/`TileWallpaper` fallback if COM `IDesktopWallpaper` fails.
+  - Fixed monitor dropdown labels (`deviceName`), preserved saved `fit_mode`/`rotation_deg` in watchdog recovery and single-monitor slideshows, added immediate failure detection for on-demand cloud applies, and eliminated unnecessary `settings.json` writes on read.
+- **Non-Destructive Fine-Tuned Image Enhancement Layer (`src-tauri/src/image_proc.rs`, `ui/modules/drawer.js`, `web/utils/imageRotate.ts`):**
+  - Added pure-Rust DSP pipeline with 6 tuned presets (`Off`, `Crisp`, `Vivid`, `AMOLED`, `Cinema`, `Soft`) + `Custom` fine-tune sliders (**Sharpness**, **Contrast**, **Vibrance**, **Brightness**) and **Smart Lanczos3 Display Upscale** (capped at `2x` and `3840×2160`).
+  - Uses a 256-entry S-curve tone LUT with soft highlight roll-off, vibrance-weighted saturation protecting already-vivid neon/anime hues, and thresholded luma-only unsharp masking (`3.5/255` noise gate, halo clamp).
+  - Instant 0ms CSS filter preview in Wallpaper Details with **Hold-to-Compare Original**, optional **Default for slideshow** persistence, and automatic bounded cache pruning (`rendered_monitors/`, newest 40 renders) plus **Clear Cache**.
+  - Added optional **Pre-Publish Enhance** (`Off` / `Crisp IG` / `Vivid`) directly inside the Staging Inbox canvas pipeline.
+- **Live Wallpaper Engine (`src-tauri/src/live_engine.rs`, `ui/live-player.html`, `ui/modules/controlPanel.js`):**
+  - Added optimized Windows `WorkerW` live background playback for `.mp4`, `.webm`, `.gif`, and animated `.webp` with automatic pause on fullscreen apps and battery power.
+- **Instagram & Mobile Quick-Drop Staging Inbox (`web/app/inbox/`, `web/app/_components/StagingInboxPanel.tsx`, `web/app/api/inbox/`):**
+  - Added mobile-friendly `/inbox` page with drag-drop, upload progress bar, duplicate SHA-256 detection, note/title input, per-item remove, and `?next=/inbox` login redirect preservation.
+  - Upgraded PC Staging Inbox panel with global `Ctrl+V` paste, per-card `↺90°` / `↻90°` / `180°` / `16:9` crop toggle / `Reset` / editable title, bulk vertical rotation & 16:9 crop buttons, searchable full collections/tags lists, sticky batch metadata, and optional pre-publish enhancement.
+- **First-Launch Onboarding & Automated Test Suite (`tests/`, `src-tauri/`):**
+  - Removed startup 2s metadata delay, added pre-suggested popular styles, quick-select toolbar (`Popular Mix`, `Select All`, `Clear`), **Pack Size** selector (`30` / `60` / `90`), live preview counts, and real-time weighted byte download progress bar.
+  - Added **26 Rust unit + loopback HTTP integration tests** and **12 Node contract, utility, security & live read-only API tests**.
+
 ## 6.0.1 (v6.0.1) — 2026-12-12
 
 ### Windows Startup Registration, Seamless Self-Updater & UI Cleanup
