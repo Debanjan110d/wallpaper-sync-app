@@ -54,22 +54,27 @@
         nextWallpaper: () => invoke("next_wallpaper"),
         syncNow: () => invoke("next_wallpaper"),
         setWallpaper: (absolutePath) => invoke("set_wallpaper", { absolutePath }),
-        applyWallpaperToMonitor: ({ monitorId = null, path = null, hash = null, rotationDeg = 0, fitMode = "fill" }) =>
+        applyWallpaperToMonitor: ({ monitorId = null, path = null, hash = null, rotationDeg = 0, fitMode = "fill", enhance = null }) =>
             invoke("apply_wallpaper_to_monitor", {
                 monitorId,
                 absolutePath: path,
                 hash,
                 rotationDeg,
                 fitMode,
+                enhance,
             }),
+        updateEnhanceSettings: (enhance) => invoke("update_enhance_settings", { enhance }),
+        clearEnhanceCache: () => invoke("clear_enhance_cache"),
 
         // Cloud Sync & Selective Download Manager
         syncMetadataNow: () => invoke("sync_metadata_now"),
         fetchFromServer: () => invoke("sync_library_full", { fullReconcile: false }),
         syncFullLibrary: (fullReconcile = false) =>
             invoke("sync_library_full", { fullReconcile }),
-        completeOnboarding: (preferredCategories = [], skip = false) =>
-            invoke("complete_onboarding", { preferredCategories, skip }),
+        previewStarterPack: (preferredCategories = [], packSize = null) =>
+            invoke("preview_starter_pack", { preferredCategories, packSize }),
+        completeOnboarding: (preferredCategories = [], skip = false, packSize = null) =>
+            invoke("complete_onboarding", { preferredCategories, skip, packSize }),
         updatePreferredCategories: (preferredCategories = []) =>
             invoke("update_preferred_categories", { preferredCategories }),
         enqueueStarterPack: () => invoke("enqueue_starter_pack"),
@@ -77,11 +82,14 @@
         enqueueCollection: (collectionId) =>
             invoke("enqueue_collection", { collectionId: Number(collectionId) }),
         enqueueCategory: (category) => invoke("enqueue_category", { category }),
+        enqueueRemainingWallpapers: (includeIgnored = false) =>
+            invoke("enqueue_remaining_wallpapers", { includeIgnored }),
         getDownloadQueueStatus: () => invoke("get_download_queue_status"),
         pauseDownloads: () => invoke("pause_downloads"),
         resumeDownloads: () => invoke("resume_downloads"),
         cancelDownloads: () => invoke("cancel_downloads"),
         retryFailedDownloads: () => invoke("retry_failed_downloads"),
+        clearFailedDownloads: () => invoke("clear_failed_downloads"),
 
         // Multi-Monitor & Library Integrity
         getMonitors: () => invoke("get_monitors"),
@@ -142,8 +150,16 @@
         submitReview: (rating, comment, reviewerName) =>
             invoke("submit_review", { rating, comment, reviewerName }),
 
-        // Future Live Wallpaper Seam
+        // Live Wallpaper Engine
         getLiveCapabilities: () => invoke("get_live_capabilities"),
+        getLiveStatus: () => invoke("get_live_status"),
+        setLiveWallpaper: ({ monitorId = null, path, fitMode = "cover" }) =>
+            invoke("set_live_wallpaper", { monitorId, absolutePath: path, fitMode }),
+        stopLiveWallpaper: () => invoke("stop_live_wallpaper"),
+        toggleLivePauseOnFullscreen: (enabled) =>
+            invoke("toggle_live_pause_on_fullscreen", { enabled }),
+        toggleLivePauseOnBattery: (enabled) =>
+            invoke("toggle_live_pause_on_battery", { enabled }),
         installLivePackByCode: (code) => invoke("install_live_pack_by_code", { code }),
 
         // Event Listeners
@@ -160,5 +176,6 @@
         onNotificationsUpdate: (cb) => listen("notifications:update", cb),
         onSyncStatus: (cb) => listen("sync:status", cb),
         onRemoteConfigUpdated: (cb) => listen("remote-config:updated", cb),
+        onLiveStatusChanged: (cb) => listen("live:status-changed", cb),
     };
 })();

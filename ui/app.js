@@ -17,7 +17,7 @@ import {
     resetFiltersUI,
     openAllCollectionsModal
 } from "./modules/gallery.js";
-import { initOnboardingAndQueueUI, openOnboardingModal } from "./modules/onboarding.js";
+import { initOnboardingAndQueueUI, openOnboardingModal, renderOnboardingGrid } from "./modules/onboarding.js";
 import { initDrawer, closeDetailDrawer } from "./modules/drawer.js";
 import { initPlayer, setSlideshowPlaybackUI, updatePlayerStatusText } from "./modules/player.js";
 import { initReviewModal, checkReviewEligibility, updateMetadataSyncUI, openReviewModal, initSettingsModal, openSettingsModal, syncSettingsUpdateState } from "./modules/modal.js";
@@ -65,7 +65,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Launch Spotify-style personalization modal on first launch instead of auto-downloading full library
         if (store.state.settings && !store.state.settings.onboardingCompleted) {
+            const hasMeta = Object.keys(store.state.localMetadata?.wallpaper_metadata || {}).length > 0;
             openOnboardingModal(false);
+            if (!hasMeta && window.api.syncMetadataNow) {
+                window.api.syncMetadataNow().then(async () => {
+                    await store.refreshMetadata();
+                    await store.loadWallpapers();
+                    const obModal = document.getElementById("onboardingModal");
+                    if (obModal && !obModal.classList.contains("hidden")) {
+                        renderOnboardingGrid();
+                    }
+                }).catch(() => {});
+            }
         }
 
         // Sync slides button state based on loaded settings
@@ -1159,6 +1170,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             await store.refreshMetadata();
             await store.loadWallpapers();
             await store.updateWallpaperInfo();
+            const obModal = document.getElementById("onboardingModal");
+            if (obModal && !obModal.classList.contains("hidden")) {
+                renderOnboardingGrid();
+            }
         });
     }
     if (window.api.onAppError) {
@@ -1226,7 +1241,18 @@ document.addEventListener("DOMContentLoaded", async () => {
             dropZone.classList.remove("drag-over-active");
             dropZone.classList.add("hidden");
 
-            const files = Array.from(e.dataTransfer.files).filter(file => file.type.startsWith('image/'));
+            const files = Array.from(e.dataTransfer.files).filter((file) => {
+                const name = (file.name || "").toLowerCase();
+                return (
+                    file.type.startsWith("image/") ||
+                    file.type === "video/mp4" ||
+                    file.type === "video/webm" ||
+                    name.endsWith(".mp4") ||
+                    name.endsWith(".webm") ||
+                    name.endsWith(".gif") ||
+                    name.endsWith(".webp")
+                );
+            });
             if (files.length > 0) {
                 const fileDataArray = [];
                 for (const file of files) {

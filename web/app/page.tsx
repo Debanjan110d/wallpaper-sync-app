@@ -4,6 +4,14 @@ import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { imageKitLoader } from "@/utils/imageKitLoader";
+import StagingInboxPanel from "./_components/StagingInboxPanel";
+import { CURATED_CATEGORIES } from "@/utils/collectionHelpers";
+import {
+  getImageDimensions,
+  normalizeRotation,
+  renderRotatedImageFile,
+  RotationDegrees,
+} from "@/utils/imageRotate";
 
 const getColorHex = (colorName: string | null) => {
   if (!colorName) return "rgba(255,255,255,0.03)";
@@ -171,6 +179,11 @@ export default function Page() {
   // Upload Form Metadata
   const [selectedCollectionsForUpload, setSelectedCollectionsForUpload] = useState<number[]>([]);
   const [selectedTagsForUpload, setSelectedTagsForUpload] = useState<number[]>([]);
+  const [uploadPrimaryCategory, setUploadPrimaryCategory] = useState<string>("");
+  const [uploadQuickTags, setUploadQuickTags] = useState<string>("");
+  const [autoRotateVerticalUpload, setAutoRotateVerticalUpload] = useState<boolean>(true);
+  const [keepUploadMetadata, setKeepUploadMetadata] = useState<boolean>(true);
+  const [uploadRotations, setUploadRotations] = useState<Record<number, RotationDegrees>>({});
 
   // Inline Creation Fields
   const [showNewColInput, setShowNewColInput] = useState(false);
@@ -721,21 +734,50 @@ export default function Page() {
 
   const processFiles = async (newFiles: File[]) => {
     const validFiles: File[] = [];
+    const autoRots: Record<number, RotationDegrees> = {};
     const newMessages: string[] = [];
+    let offset = files.length;
+
     for (const file of newFiles) {
       if (!file.type.startsWith("image/")) continue;
       const isValid = await validateAspectRatio(file);
       if (isValid) {
+        if (autoRotateVerticalUpload) {
+          const dims = await getImageDimensions(file);
+          if (dims.height > dims.width) {
+            autoRots[offset] = 270;
+          }
+        }
         validFiles.push(file);
+        offset++;
       } else {
         newMessages.push(`❌ ${file.name} ignored: Extreme aspect ratio. Please upload a desktop wallpaper styled image.`);
       }
     }
     setFiles((prev) => [...prev, ...validFiles]);
+    if (Object.keys(autoRots).length > 0) {
+      setUploadRotations((prev) => ({ ...prev, ...autoRots }));
+    }
     if (newMessages.length > 0) {
       setMessages((prev) => [...prev, ...newMessages]);
     }
   };
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      const pasted = Array.from(e.clipboardData?.files || []).filter((f) =>
+        f.type.startsWith("image/")
+      );
+      if (pasted.length > 0) {
+        e.preventDefault();
+        processFiles(pasted);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -777,17 +819,33 @@ export default function Page() {
     const successfulUploads: number[] = [];
 
     for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+      let file = files[i];
       setUploadProgress({ current: i + 1, total: files.length, currentFileName: file.name });
+
+      const rotDeg = uploadRotations[i] || 0;
+      if (rotDeg !== 0) {
+        try {
+          file = await renderRotatedImageFile(file, file.name, rotDeg, file.type || "image/jpeg");
+        } catch (rotErr) {
+          console.warn("Canvas rotate skipped for", file.name, rotErr);
+        }
+      }
+
       const formData = new FormData();
       formData.append("file", file);
       formData.append("username", username);
 
+      if (uploadPrimaryCategory) {
+        formData.append("primary_category", uploadPrimaryCategory);
+      }
       if (selectedCollectionsForUpload.length > 0) {
         formData.append("collection_ids", JSON.stringify(selectedCollectionsForUpload));
       }
       if (selectedTagsForUpload.length > 0) {
         formData.append("tags", JSON.stringify(selectedTagsForUpload));
+      }
+      if (uploadQuickTags.trim()) {
+        formData.append("tag_names", JSON.stringify(uploadQuickTags.split(",").map((s) => s.trim()).filter(Boolean)));
       }
 
       try {
@@ -810,11 +868,17 @@ export default function Page() {
     setUploadProgress(null);
     setMessages(newMessages);
     setFiles((prev) => prev.filter((_, index) => !successfulUploads.includes(index)));
+    setUploadRotations({});
     setLoading(false);
-    
-    setSelectedCollectionsForUpload([]);
-    setSelectedTagsForUpload([]);
 
+    if (!keepUploadMetadata) {
+      setSelectedCollectionsForUpload([]);
+      setSelectedTagsForUpload([]);
+      setUploadPrimaryCategory("");
+      setUploadQuickTags("");
+    }
+
+    fetchMetadata();
     fetchGallery(false);
   };
 
@@ -836,6 +900,23 @@ export default function Page() {
     } catch (e) {
       alert("Delete failed: " + e);
     }
+  };
+
+  const createNamedCollection = async (name: string): Promise<number | null> => {
+    const clean = name.trim();
+    if (!clean) return null;
+    const res = await fetch("/api/collections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: clean }),
+    });
+    const data = await res.json();
+    if (res.ok && data.collection?.id) {
+      await fetchMetadata();
+      return Number(data.collection.id);
+    }
+    alert("Failed to create collection: " + (data.error || "Unknown error"));
+    return null;
   };
 
   const handleCreateCollection = async () => {
@@ -1075,6 +1156,19 @@ export default function Page() {
             {showPreviews ? "🟢 Show Previews" : "🔴 Hide Previews"}
           </button>
           
+          <Link href="/inbox" style={{
+            padding: "8px 18px",
+            background: "rgba(232,155,91,0.14)",
+            border: "1px solid rgba(232,155,91,0.35)",
+            borderRadius: "8px",
+            color: "#E89B5B",
+            textDecoration: "none",
+            fontSize: "0.9rem",
+            fontWeight: 600,
+          }}>
+            Staging Inbox (/inbox)
+          </Link>
+
           <Link href="/docs" style={{
             padding: "8px 18px",
             background: "rgba(255,255,255,0.05)",
@@ -1766,6 +1860,17 @@ export default function Page() {
         </section>
       )}
 
+      <StagingInboxPanel
+        collections={collections}
+        tags={tags}
+        onPublished={() => {
+          fetchMetadata();
+          fetchGallery(false);
+          fetchV6OperationsData();
+        }}
+        onCreateCollection={createNamedCollection}
+      />
+
       {/* Main Top Grid Section */}
       <div className="grid-two-columns" style={{
         display: "grid",
@@ -1928,7 +2033,53 @@ export default function Page() {
               </div>
             </div>
 
-            <div className="form-group">
+              <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+                <div className="form-group" style={{ flex: "1 1 200px", marginBottom: 0 }}>
+                  <label>Primary Category</label>
+                  <select
+                    value={uploadPrimaryCategory}
+                    onChange={(e) => setUploadPrimaryCategory(e.target.value)}
+                    style={{ width: "100%", padding: "7px 10px" }}
+                  >
+                    <option value="">Auto-infer from collections</option>
+                    {CURATED_CATEGORIES.map((cat) => (
+                      <option key={cat.id} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group" style={{ flex: "1 1 220px", marginBottom: 0 }}>
+                  <label>Quick Comma Tags</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. #anime, #dark, #4k"
+                    value={uploadQuickTags}
+                    onChange={(e) => setUploadQuickTags(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", marginBottom: "1rem", fontSize: "0.84rem", color: "var(--text-muted)" }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={autoRotateVerticalUpload}
+                    onChange={(e) => setAutoRotateVerticalUpload(e.target.checked)}
+                  />
+                  <span>Auto-rotate sideways images (-90°)</span>
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={keepUploadMetadata}
+                    onChange={(e) => setKeepUploadMetadata(e.target.checked)}
+                  />
+                  <span>Keep category, collections &amp; tags after upload</span>
+                </label>
+              </div>
+
+              <div className="form-group">
               <label>Wallpaper Images</label>
               <div
                 className={`dropzone ${isDragging ? "dragging" : ""}`}
@@ -1937,7 +2088,7 @@ export default function Page() {
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <p>Drag & Drop image files here or click to browse</p>
+                <p>Drag &amp; Drop images, click to browse, or press Ctrl+V to paste</p>
                 <input
                   type="file"
                   accept="image/*"
@@ -1953,16 +2104,45 @@ export default function Page() {
               <div className="file-list">
                 <h4 style={{ margin: 0 }}>Selected Files ({files.length}):</h4>
                 <ul>
-                  {files.map((f, i) => (
-                    <li key={i}>
-                      <div className="file-list-header">
-                        <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>{f.name}</span>
-                        <button type="button" onClick={() => removeFile(i)}>
-                          ✕ Remove
-                        </button>
-                      </div>
-                    </li>
-                  ))}
+                  {files.map((f, i) => {
+                    const deg = uploadRotations[i] || 0;
+                    return (
+                      <li key={i}>
+                        <div className="file-list-header" style={{ gap: "8px", flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>
+                            {f.name} {deg !== 0 ? `(Rotated ${deg}°)` : ""}
+                          </span>
+                          <div style={{ display: "flex", gap: "6px" }}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setUploadRotations((prev) => ({
+                                  ...prev,
+                                  [i]: normalizeRotation((prev[i] || 0) - 90),
+                                }))
+                              }
+                            >
+                              ↺ 90°
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setUploadRotations((prev) => ({
+                                  ...prev,
+                                  [i]: normalizeRotation((prev[i] || 0) + 90),
+                                }))
+                              }
+                            >
+                              ↻ 90°
+                            </button>
+                            <button type="button" onClick={() => removeFile(i)}>
+                              ✕ Remove
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}

@@ -174,7 +174,23 @@ pub struct AppSettings {
     #[serde(default)]
     pub ignored_update_version: String,
     #[serde(default)]
+    pub live_active: bool,
+    #[serde(default)]
+    pub live_wallpaper_path: String,
+    #[serde(default = "default_live_fit_mode")]
+    pub live_fit_mode: String,
+    #[serde(default = "default_true")]
+    pub live_pause_on_fullscreen: bool,
+    #[serde(default = "default_true")]
+    pub live_pause_on_battery: bool,
+    #[serde(default)]
+    pub enhance: crate::image_proc::EnhanceSettings,
+    #[serde(default)]
     pub monitors: HashMap<String, MonitorProfile>,
+}
+
+fn default_live_fit_mode() -> String {
+    "cover".to_string()
 }
 
 impl Default for AppSettings {
@@ -220,6 +236,12 @@ impl Default for AppSettings {
             auto_download_new_wallpapers: false,
             per_monitor_orientation_adapt: false,
             ignored_update_version: String::new(),
+            live_active: false,
+            live_wallpaper_path: String::new(),
+            live_fit_mode: default_live_fit_mode(),
+            live_pause_on_fullscreen: true,
+            live_pause_on_battery: true,
+            enhance: crate::image_proc::EnhanceSettings::default(),
             monitors: HashMap::new(),
         }
     }
@@ -236,11 +258,14 @@ pub fn load_settings() -> AppSettings {
         AppSettings::default()
     };
 
+    let mut dirty = false;
     if settings.slideshow_interval == 10_000 {
         settings.slideshow_interval = default_slideshow_interval();
+        dirty = true;
     }
     if settings.first_used_at == 0 {
         settings.first_used_at = now_millis();
+        dirty = true;
     }
 
     // Existing v5 users upgrading with wallpapers already on disk should never be forced
@@ -268,12 +293,18 @@ pub fn load_settings() -> AppSettings {
             if existing_count >= 10 {
                 settings.onboarding_completed = true;
                 settings.starter_pack_completed = true;
+                dirty = true;
             }
         }
     }
 
-    settings.app_version = config::APP_VERSION.to_string();
-    let _ = save_settings(&settings);
+    if settings.app_version != config::APP_VERSION {
+        settings.app_version = config::APP_VERSION.to_string();
+        dirty = true;
+    }
+    if dirty || !path.exists() {
+        let _ = save_settings(&settings);
+    }
     settings
 }
 
@@ -287,4 +318,21 @@ pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
     fs::write(&tmp, json).map_err(|e| e.to_string())?;
     fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_legacy_settings_json_deserializes_with_safe_defaults() {
+        let legacy = r#"{ "autoSync": false, "slideshow": true, "activeWallpaper": "C:\\old.jpg" }"#;
+        let parsed: AppSettings = serde_json::from_str(legacy).unwrap();
+        assert!(!parsed.auto_sync);
+        assert!(parsed.slideshow);
+        assert_eq!(parsed.enhance.preset, "off");
+        assert!(parsed.enhance.is_noop());
+        assert!(!parsed.onboarding_completed);
+        assert!(!parsed.live_active);
+    }
 }

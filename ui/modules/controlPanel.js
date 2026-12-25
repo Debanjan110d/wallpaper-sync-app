@@ -10,6 +10,7 @@ let statusUpdateTimer = null;
 export function initControlPanel() {
     initRightSlideshowControls();
     initWatchdogCard();
+    initLiveEngineCard();
     initCloudSyncCard();
     updateNowPlayingCard();
     updateSystemStatus();
@@ -180,6 +181,98 @@ export function syncRightControlPanelState() {
     const rightAutoSyncToggle = document.getElementById("rightAutoSyncToggle");
     if (rightAutoSyncToggle && store.state.settings) {
         rightAutoSyncToggle.checked = store.state.settings.autoSync !== false;
+    }
+}
+
+export function initLiveEngineCard() {
+    const statusBadge = document.getElementById("liveEngineStatusBadge");
+    const reasonText = document.getElementById("liveEngineReasonText");
+    const importBtn = document.getElementById("liveImportMediaBtn");
+    const fileInput = document.getElementById("liveImportFileInput");
+    const stopBtn = document.getElementById("liveStopBtn");
+    const fullscreenToggle = document.getElementById("livePauseFullscreenToggle");
+    const batteryToggle = document.getElementById("livePauseBatteryToggle");
+
+    function applyLiveStatusUI(st) {
+        if (!st) return;
+        if (fullscreenToggle) fullscreenToggle.checked = st.pauseOnFullscreen !== false;
+        if (batteryToggle) batteryToggle.checked = st.pauseOnBattery !== false;
+        if (stopBtn) stopBtn.classList.toggle("hidden", !st.active);
+
+        if (statusBadge) {
+            if (!st.active) {
+                statusBadge.textContent = "Idle";
+                statusBadge.style.background = "rgba(255,255,255,0.08)";
+                statusBadge.style.color = "var(--text-muted)";
+            } else if (st.paused) {
+                statusBadge.textContent = "Paused";
+                statusBadge.style.background = "rgba(245, 158, 11, 0.22)";
+                statusBadge.style.color = "#fbbf24";
+            } else {
+                statusBadge.textContent = "Running";
+                statusBadge.style.background = "rgba(16, 185, 129, 0.22)";
+                statusBadge.style.color = "#4ade80";
+            }
+        }
+        if (reasonText) {
+            if (st.active && st.paused && st.pauseReason) {
+                reasonText.textContent = st.pauseReason;
+                reasonText.style.display = "block";
+            } else {
+                reasonText.style.display = "none";
+            }
+        }
+    }
+
+    if (window.api.getLiveStatus) {
+        window.api.getLiveStatus().then(applyLiveStatusUI).catch(() => {});
+    }
+    if (window.api.onLiveStatusChanged) {
+        window.api.onLiveStatusChanged(applyLiveStatusUI);
+    }
+
+    if (importBtn && fileInput) {
+        importBtn.addEventListener("click", () => fileInput.click());
+        fileInput.addEventListener("change", async (e) => {
+            const picked = e.target.files ? Array.from(e.target.files) : [];
+            e.target.value = "";
+            if (picked.length === 0 || !window.api.uploadWallpapers) return;
+
+            importBtn.disabled = true;
+            try {
+                const payload = [];
+                for (const file of picked) {
+                    payload.push({ name: file.name, data: await file.arrayBuffer() });
+                }
+                await window.api.uploadWallpapers(payload);
+                await store.loadWallpapers();
+                showToast(`Imported ${payload.length} live media item(s). Open Gallery to apply.`, "success");
+            } catch (err) {
+                showToast("Live import failed: " + err.message, "error");
+            } finally {
+                importBtn.disabled = false;
+            }
+        });
+    }
+
+    if (stopBtn && window.api.stopLiveWallpaper) {
+        stopBtn.addEventListener("click", async () => {
+            const st = await window.api.stopLiveWallpaper();
+            applyLiveStatusUI(st);
+            showToast("Live wallpaper stopped; static desktop restored.", "info");
+        });
+    }
+
+    if (fullscreenToggle && window.api.toggleLivePauseOnFullscreen) {
+        fullscreenToggle.addEventListener("change", async (e) => {
+            await window.api.toggleLivePauseOnFullscreen(!!e.target.checked);
+        });
+    }
+
+    if (batteryToggle && window.api.toggleLivePauseOnBattery) {
+        batteryToggle.addEventListener("change", async (e) => {
+            await window.api.toggleLivePauseOnBattery(!!e.target.checked);
+        });
     }
 }
 

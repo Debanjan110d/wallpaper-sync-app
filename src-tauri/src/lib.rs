@@ -89,7 +89,6 @@ pub fn run() {
                 watchdog::start_watchdog_loop(h_init.clone());
                 slideshow::restart_slideshow_scheduler(h_init.clone());
 
-                tokio::time::sleep(Duration::from_secs(2)).await;
                 let s = load_settings();
                 let api_url = config::resolve_api_url(&s.api_url);
                 let token = config::resolve_sync_token(&s.sync_token);
@@ -110,6 +109,24 @@ pub fn run() {
                 }
                 let _ = remote_config::check_remote_broadcasts_and_config(Some(&h_init)).await;
                 let _ = h_init.emit("sync-complete", ());
+
+                // Auto-resume active live wallpaper cleanly if enabled
+                if s.live_active && !s.live_wallpaper_path.trim().is_empty() {
+                    let live_path = s.live_wallpaper_path.clone();
+                    let live_fit = s.live_fit_mode.clone();
+                    let h_live = h_init.clone();
+                    let h_live_inner = h_live.clone();
+                    if std::path::Path::new(&live_path).exists() {
+                        let _ = h_live.run_on_main_thread(move || {
+                            let _ = crate::live_engine::start_live_wallpaper(
+                                &h_live_inner,
+                                None,
+                                &live_path,
+                                Some(&live_fit),
+                            );
+                        });
+                    }
+                }
 
                 tokio::time::sleep(Duration::from_secs(3)).await;
                 if s.notify_app_updates {
@@ -162,20 +179,25 @@ pub fn run() {
             commands::sync_library_full,
             commands::next_wallpaper,
             commands::sync_now,
+            commands::preview_starter_pack,
             commands::complete_onboarding,
             commands::update_preferred_categories,
             commands::enqueue_starter_pack,
             commands::enqueue_wallpapers,
             commands::enqueue_collection,
             commands::enqueue_category,
+            commands::enqueue_remaining_wallpapers,
             commands::get_download_queue_status,
             commands::pause_downloads,
             commands::resume_downloads,
             commands::cancel_downloads,
             commands::retry_failed_downloads,
+            commands::clear_failed_downloads,
             commands::get_monitors,
             commands::apply_wallpaper_to_monitor,
             commands::set_wallpaper,
+            commands::update_enhance_settings,
+            commands::clear_enhance_cache,
             commands::repair_library_orientations,
             commands::get_dominant_color,
             commands::toggle_slideshow,
@@ -222,16 +244,27 @@ pub fn run() {
             commands::ignore_update_cmd,
             commands::clear_ignored_update_cmd,
             commands::get_live_capabilities,
+            commands::get_live_status,
+            commands::set_live_wallpaper,
+            commands::stop_live_wallpaper,
+            commands::toggle_live_pause_on_fullscreen,
+            commands::toggle_live_pause_on_battery,
             commands::install_live_pack_by_code,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Wallpaper Sync App")
-        .run(|_app_handle, event| {
+        .run(|app_handle, event| {
             // Keep tray app alive even when dashboard WebView2 window is closed
-            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
-                if code.is_none() {
-                    api.prevent_exit();
+            match event {
+                tauri::RunEvent::ExitRequested { api, code, .. } => {
+                    if code.is_none() {
+                        api.prevent_exit();
+                    }
                 }
+                tauri::RunEvent::Exit => {
+                    let _ = crate::live_engine::stop_live_wallpapers(app_handle);
+                }
+                _ => {}
             }
         });
 }

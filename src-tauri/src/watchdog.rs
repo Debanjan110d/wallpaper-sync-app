@@ -76,7 +76,7 @@ pub async fn verify_and_recover_now(app: Option<&AppHandle>) -> WatchdogStatus {
     }
 
     // Do not overwrite live-wallpaper monitors
-    if live_engine::is_monitor_live("primary") {
+    if !live_engine::get_status().active_monitors.is_empty() {
         IS_MATCHING_STATE.store(true, Ordering::Relaxed);
         IS_RECOVERING.store(false, Ordering::SeqCst);
         return get_status().await;
@@ -91,7 +91,7 @@ pub async fn verify_and_recover_now(app: Option<&AppHandle>) -> WatchdogStatus {
     let norm_sys = normalize_path(&sys_wp);
     let norm_expected = normalize_path(&settings.active_wallpaper);
 
-    // Note: if per-monitor rotated render exists in rendered_monitors/, match filename stem or exact path
+    // Note: if per-monitor rotated/wincompat render exists in rendered_monitors/, match filename stem or exact path
     let is_rendered_match = norm_sys.contains("rendered_monitors")
         && Path::new(&settings.active_wallpaper)
             .file_stem()
@@ -101,7 +101,11 @@ pub async fn verify_and_recover_now(app: Option<&AppHandle>) -> WatchdogStatus {
 
     if !norm_sys.is_empty() && !norm_expected.is_empty() && norm_sys != norm_expected && !is_rendered_match {
         IS_MATCHING_STATE.store(false, Ordering::Relaxed);
-        if wallpaper_engine::set_wallpaper_for_monitor(None, &settings.active_wallpaper, 0, "fill").is_ok() {
+        // Preserve saved per-monitor fit_mode and rotation_deg if configured
+        let default_profile = settings.monitors.values().next();
+        let saved_rot = default_profile.map(|p| p.rotation_deg).unwrap_or(0);
+        let saved_fit = default_profile.map(|p| p.fit_mode.as_str()).unwrap_or("fill");
+        if wallpaper_engine::set_wallpaper_for_monitor(None, &settings.active_wallpaper, saved_rot, saved_fit).is_ok() {
             let now = now_ms();
             LAST_RECOVERED_TIME.store(now, Ordering::Relaxed);
             let count = RECOVERY_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
@@ -156,4 +160,17 @@ pub fn start_watchdog_loop(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_normalize_path_handles_unc_slashes_and_case() {
+        assert_eq!(
+            normalize_path(r"\\?\C:\Users\Demo\WallPapers\ABC.JPG"),
+            "c:/users/demo/wallpapers/abc.jpg"
+        );
+    }
 }

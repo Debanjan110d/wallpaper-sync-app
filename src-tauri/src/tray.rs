@@ -54,6 +54,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 });
             }
             "quit_app" => {
+                crate::live_engine::stop_live_wallpapers(app);
                 app.exit(0);
             }
             _ => {}

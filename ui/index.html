@@ -331,18 +331,29 @@
                 <div id="downloadQueueBar" class="download-queue-bar hidden" role="region" aria-label="Wallpaper download progress">
                     <div class="dq-main">
                         <div class="dq-meta">
-                            <span id="dqSummaryText" class="dq-summary-text">Preparing downloads...</span>
+                            <div class="dq-header-row">
+                                <span id="dqSummaryText" class="dq-summary-text">Preparing downloads...</span>
+                                <span id="dqPercentBadge" class="dq-percent-badge">0%</span>
+                            </div>
+                            <span id="dqActiveFileText" class="dq-active-file-text"></span>
                             <div class="dq-progress-track" aria-hidden="true">
                                 <div id="dqProgressFill" class="dq-progress-fill" style="width: 0%;"></div>
                             </div>
                         </div>
                         <div class="dq-actions">
+                            <button id="dqApplyFirstBtn" class="dq-btn dq-btn-primary" type="button" style="display:none;">Apply Wallpaper</button>
+                            <button id="dqDownloadRemainingBtn" class="dq-btn dq-btn-primary" type="button" style="display:none;">Download All Remaining</button>
+                            <button id="dqToggleFailedBtn" class="dq-btn dq-btn-warn" type="button" style="display:none;">Errors (0)</button>
+                            <button id="dqEditPicksBtn" class="dq-btn dq-btn-muted" type="button">Edit Picks</button>
                             <button id="dqPauseBtn" class="dq-btn" type="button">Pause</button>
                             <button id="dqResumeBtn" class="dq-btn" type="button" style="display:none;">Resume</button>
                             <button id="dqRetryBtn" class="dq-btn dq-btn-warn" type="button" style="display:none;">Retry Failed</button>
+                            <button id="dqClearFailedBtn" class="dq-btn dq-btn-muted" type="button" style="display:none;">Clear Failed</button>
                             <button id="dqCancelBtn" class="dq-btn dq-btn-muted" type="button">Cancel</button>
+                            <button id="dqDismissBtn" class="dq-btn dq-btn-muted" type="button" style="display:none;">Done</button>
                         </div>
                     </div>
+                    <div id="dqFailedDetails" class="dq-failed-details hidden" aria-live="polite"></div>
                 </div>
 
                 <!-- 1. Featured Hero Carousel Banner -->
@@ -491,6 +502,7 @@
                             <option value="download_failed">Failed</option>
                         </select>
                         <button id="downloadFilteredBtn" class="primary-btn btn-secondary" type="button" title="Download all wallpapers matching current collection or category filter">Download Filter</button>
+                        <button id="downloadAllRemainingBtn" class="primary-btn" type="button" style="display:none;" title="Download all remaining cloud-only and failed wallpapers for offline use">Download All Remaining</button>
                         <button id="toggleBulkSelectBtn" class="primary-btn btn-secondary" type="button" title="Select multiple wallpapers to download together">Select Multiple</button>
                         <button id="clearFiltersBtn" class="primary-btn btn-secondary" type="button">Reset Filters</button>
                     </div>
@@ -674,7 +686,44 @@
                 </div>
             </div>
 
-            <!-- E. Cloud Synchronization Card -->
+            <!-- E. Live Wallpaper Engine Card -->
+            <div class="panel-card-v5" id="panelLiveEngineCard">
+                <div class="panel-card-header">
+                    <div class="panel-header-left">
+                        <div class="panel-icon-circle" style="background: rgba(232, 155, 91, 0.2); color: #e89b5b;">
+                            ▶
+                        </div>
+                        <div>
+                            <h4 class="panel-title">Live Wallpaper</h4>
+                            <p class="panel-subtitle">GPU MP4, WebM, GIF &amp; WebP</p>
+                        </div>
+                    </div>
+                    <span id="liveEngineStatusBadge" style="font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--text-muted);">Idle</span>
+                </div>
+
+                <div class="panel-settings-body" style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+                    <div id="liveEngineReasonText" style="font-size: 11px; color: var(--text-muted); display: none;"></div>
+                    <div style="display: flex; gap: 6px;">
+                        <button class="panel-btn-next" id="liveImportMediaBtn" type="button" style="flex: 1; padding: 7px 10px; font-size: 11.5px;">
+                            <span>Import MP4 / GIF</span>
+                        </button>
+                        <button class="primary-btn btn-secondary hidden" id="liveStopBtn" type="button" style="padding: 7px 10px; font-size: 11.5px; border-radius: 8px; color: #fca5a5;">
+                            Stop Live
+                        </button>
+                    </div>
+                    <input id="liveImportFileInput" type="file" accept=".mp4,.webm,.gif,.webp,video/mp4,video/webm,image/gif,image/webp" multiple style="display:none;" />
+                    <label style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-muted); cursor: pointer;">
+                        <span>Pause on Fullscreen / Game</span>
+                        <input type="checkbox" id="livePauseFullscreenToggle" checked />
+                    </label>
+                    <label style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-muted); cursor: pointer;">
+                        <span>Pause on Laptop Battery</span>
+                        <input type="checkbox" id="livePauseBatteryToggle" checked />
+                    </label>
+                </div>
+            </div>
+
+            <!-- F. Cloud Synchronization Card -->
             <div class="panel-card-v5" id="panelCloudSyncCard">
                 <div class="panel-card-header">
                     <div class="panel-header-left">
@@ -733,6 +782,7 @@
             <div class="drawer-body">
                 <div class="drawer-img-container">
                     <img id="drawerImage" src="" alt="Selected Wallpaper" />
+                    <video id="drawerVideo" class="hidden" muted loop playsinline autoplay preload="metadata" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;"></video>
                 </div>
 
                 <div class="drawer-stats">
@@ -791,6 +841,57 @@
                             <button type="button" class="rot-chip" data-deg="180">180°</button>
                             <button type="button" class="rot-chip" data-deg="270">270°</button>
                         </div>
+                    </div>
+                </div>
+
+                <!-- Non-Destructive Image Enhancement Layer -->
+                <div class="drawer-enhance-card" id="drawerEnhanceCard">
+                    <div class="drawer-enhance-header">
+                        <span class="drawer-control-label">Image Enhancement</span>
+                        <div class="drawer-enhance-actions">
+                            <button type="button" id="drawerCompareOrigBtn" class="enhance-mini-btn" title="Hold to compare original image">Compare</button>
+                            <button type="button" id="drawerToggleFineTuneBtn" class="enhance-mini-btn" title="Show fine-tune sliders">Tune</button>
+                        </div>
+                    </div>
+                    <div class="enhance-preset-grid" id="drawerEnhancePresets" role="group" aria-label="Image enhancement presets">
+                        <button type="button" class="enhance-chip active" data-preset="off">Off</button>
+                        <button type="button" class="enhance-chip" data-preset="crisp">Crisp</button>
+                        <button type="button" class="enhance-chip" data-preset="vivid">Vivid</button>
+                        <button type="button" class="enhance-chip" data-preset="amoled">AMOLED</button>
+                        <button type="button" class="enhance-chip" data-preset="cinema">Cinema</button>
+                        <button type="button" class="enhance-chip" data-preset="soft">Soft</button>
+                    </div>
+                    <div class="enhance-sliders hidden" id="drawerEnhanceSliders">
+                        <label class="enhance-slider-row">
+                            <span>Sharpness <em id="enhSharpVal">0.00</em></span>
+                            <input type="range" id="enhSharpInput" min="0" max="1.2" step="0.02" value="0" />
+                        </label>
+                        <label class="enhance-slider-row">
+                            <span>Contrast <em id="enhContrastVal">0.00</em></span>
+                            <input type="range" id="enhContrastInput" min="-0.3" max="0.4" step="0.02" value="0" />
+                        </label>
+                        <label class="enhance-slider-row">
+                            <span>Vibrance <em id="enhVibranceVal">0.00</em></span>
+                            <input type="range" id="enhVibranceInput" min="-0.4" max="0.5" step="0.02" value="0" />
+                        </label>
+                        <label class="enhance-slider-row">
+                            <span>Brightness <em id="enhBrightVal">0.00</em></span>
+                            <input type="range" id="enhBrightInput" min="-0.2" max="0.2" step="0.01" value="0" />
+                        </label>
+                    </div>
+                    <div class="enhance-footer-row">
+                        <label class="enhance-check">
+                            <input type="checkbox" id="enhUpscaleCheck" />
+                            <span>Smart upscale to display</span>
+                        </label>
+                        <label class="enhance-check">
+                            <input type="checkbox" id="enhSaveDefaultCheck" />
+                            <span>Default for slideshow</span>
+                        </label>
+                    </div>
+                    <div class="enhance-cache-row">
+                        <span class="enhance-hint">Non-destructive · cached in rendered_monitors</span>
+                        <button type="button" id="drawerClearEnhanceCacheBtn" class="enhance-link-btn">Clear Cache</button>
                     </div>
                 </div>
 
@@ -1286,8 +1387,22 @@
                     </div>
                     <button id="onboardingCloseBtn" class="close-drawer-btn" type="button" aria-label="Close personalization">✕</button>
                 </div>
-                <p class="onboarding-subtitle">Choose genres from our live catalog to download a curated beginner pack (~50–80 wallpapers) while keeping all 750+ wallpapers browsable anytime.</p>
+                <p class="onboarding-subtitle">Pick your favorite styles and starter size. Everything else in the 750+ catalog remains browsable on demand via thumbnails.</p>
             </div>
+            <div class="onboarding-toolbar">
+                <div class="onboarding-tool-actions">
+                    <button id="onboardingPresetMixBtn" class="onboarding-tool-btn" type="button">Popular Mix</button>
+                    <button id="onboardingSelectAllBtn" class="onboarding-tool-btn" type="button">Select All</button>
+                    <button id="onboardingClearBtn" class="onboarding-tool-btn" type="button">Clear</button>
+                </div>
+                <div class="onboarding-size-group" role="group" aria-label="Starter pack download size">
+                    <span class="onboarding-size-label">Pack size:</span>
+                    <button class="onboarding-size-pill" type="button" data-pack-size="30">Compact · 30</button>
+                    <button class="onboarding-size-pill active" type="button" data-pack-size="60">Balanced · 60</button>
+                    <button class="onboarding-size-pill" type="button" data-pack-size="90">Large · 90</button>
+                </div>
+            </div>
+            <div id="onboardingLoadingBar" class="onboarding-loading-bar hidden">Syncing live wallpaper previews &amp; category counts...</div>
             <div id="onboardingCategoryGrid" class="onboarding-category-grid" role="group" aria-label="Wallpaper style categories"></div>
             <div class="onboarding-footer">
                 <span id="onboardingSelectedCount" class="onboarding-selected-count">Select styles you love (optional)</span>

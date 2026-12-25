@@ -1,8 +1,11 @@
 use crate::config;
 use crate::download_manager::GLOBAL_DOWNLOAD_MANAGER;
 use crate::metadata::{load_local_metadata, LocalMetadata, WallpaperMetadataEntry};
+use crate::settings::load_settings;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,6 +77,16 @@ pub async fn fetch_remote_starter_pack(api_url: &str, sync_token: &str) -> Start
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarterPackPreview {
+    pub total_selected: usize,
+    pub already_offline: usize,
+    pub to_download: usize,
+    pub universal_count: usize,
+    pub preference_matched_count: usize,
+}
+
 /// Deterministically resolves the starter-pack hashes combining universal picks + preference picks.
 /// Never hardcodes wallpaper IDs in Rust.
 pub fn resolve_starter_pack_hashes(
@@ -81,11 +94,29 @@ pub fn resolve_starter_pack_hashes(
     manifest: &StarterPackManifest,
     preferred_categories: &[String],
 ) -> Vec<String> {
-    let max_total = manifest.max_total.clamp(10, 100);
-    let universal_target = manifest.universal_count.min(max_total);
-    let pref_target = manifest
-        .preference_count
-        .min(max_total.saturating_sub(universal_target));
+    resolve_starter_pack_hashes_with_limit(meta, manifest, preferred_categories, None)
+}
+
+pub fn resolve_starter_pack_hashes_with_limit(
+    meta: &LocalMetadata,
+    manifest: &StarterPackManifest,
+    preferred_categories: &[String],
+    max_total_override: Option<usize>,
+) -> Vec<String> {
+    let base_max = max_total_override.unwrap_or(manifest.max_total).clamp(10, 100);
+    let max_total = base_max;
+    let universal_target = if preferred_categories.is_empty() {
+        manifest.universal_count.min(max_total)
+    } else {
+        (manifest.universal_count.min(max_total / 3)).max(8).min(max_total)
+    };
+    let pref_target = if max_total_override.is_some() {
+        max_total.saturating_sub(universal_target)
+    } else {
+        manifest
+            .preference_count
+            .min(max_total.saturating_sub(universal_target))
+    };
 
     let mut chosen: Vec<String> = Vec::with_capacity(max_total);
     let mut seen: HashSet<String> = HashSet::new();
@@ -177,14 +208,88 @@ pub fn resolve_starter_pack_hashes(
     chosen
 }
 
+pub fn preview_starter_pack(
+    preferred_categories: &[String],
+    max_total_override: Option<usize>,
+) -> StarterPackPreview {
+    let meta = load_local_metadata();
+    let settings = load_settings();
+    let ignored: HashSet<String> = settings.ignored_server_files.into_iter().collect();
+
+    let mut manifest = StarterPackManifest::default();
+    if let Some(m) = max_total_override {
+        manifest.max_total = m.clamp(15, 100);
+    }
+
+    let chosen = resolve_starter_pack_hashes_with_limit(
+        &meta,
+        &manifest,
+        preferred_categories,
+        max_total_override,
+    );
+
+    let wp_dir = config::wallpapers_dir();
+    let mut already_offline = 0usize;
+    let mut to_download = 0usize;
+
+    for h in &chosen {
+        if let Some(entry) = meta.wallpaper_metadata.get(h) {
+            let filename = entry
+                .storage_path
+                .as_deref()
+                .and_then(|p| Path::new(p).file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| format!("{}.jpg", h));
+            if ignored.contains(&filename) || ignored.contains(h) {
+                continue;
+            }
+            let dest = wp_dir.join(&filename);
+            if dest.exists() && fs::metadata(&dest).map(|m| m.len() >= 512).unwrap_or(false) {
+                already_offline += 1;
+            } else {
+                to_download += 1;
+            }
+        }
+    }
+
+    let total_selected = already_offline + to_download;
+    let universal_count = if preferred_categories.is_empty() {
+        total_selected
+    } else {
+        (manifest.universal_count.min(total_selected / 3)).min(total_selected)
+    };
+
+    StarterPackPreview {
+        total_selected,
+        already_offline,
+        to_download,
+        universal_count,
+        preference_matched_count: total_selected.saturating_sub(universal_count),
+    }
+}
+
 pub async fn enqueue_curated_starter_pack(
     api_url: &str,
     sync_token: &str,
     preferred_categories: &[String],
 ) -> Result<usize, String> {
+    enqueue_curated_starter_pack_with_limit(api_url, sync_token, preferred_categories, None).await
+}
+
+pub async fn enqueue_curated_starter_pack_with_limit(
+    api_url: &str,
+    sync_token: &str,
+    preferred_categories: &[String],
+    max_total_override: Option<usize>,
+) -> Result<usize, String> {
     let manifest = fetch_remote_starter_pack(api_url, sync_token).await;
     let meta = load_local_metadata();
-    let hashes = resolve_starter_pack_hashes(&meta, &manifest, preferred_categories);
+    let hashes = resolve_starter_pack_hashes_with_limit(
+        &meta,
+        &manifest,
+        preferred_categories,
+        max_total_override,
+    );
     GLOBAL_DOWNLOAD_MANAGER
         .enqueue_hashes(hashes, "starter_pack")
         .await

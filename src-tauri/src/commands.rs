@@ -4,7 +4,7 @@ use crate::config;
 use crate::diagnostics::{self, DiagnosticsSummary};
 use crate::download_manager::{DownloadQueueStatus, GLOBAL_DOWNLOAD_MANAGER};
 use crate::image_proc::{self, DominantColor};
-use crate::live_engine::{self, LiveEngineCapabilities};
+use crate::live_engine::{self, LiveEngineCapabilities, LiveWallpaperStatus};
 use crate::metadata::{load_local_metadata, sync_metadata_with_server, LocalMetadata, MetadataSyncResult};
 use crate::monitors::{enumerate_monitors, MonitorInfo};
 use crate::remote_config::{
@@ -212,10 +212,19 @@ pub async fn sync_now(app: AppHandle) -> Result<NextWallpaperResult, String> {
 }
 
 #[tauri::command]
+pub fn preview_starter_pack(
+    preferred_categories: Vec<String>,
+    pack_size: Option<usize>,
+) -> starter_pack::StarterPackPreview {
+    starter_pack::preview_starter_pack(&preferred_categories, pack_size)
+}
+
+#[tauri::command]
 pub async fn complete_onboarding(
     app: AppHandle,
     preferred_categories: Vec<String>,
     skip: bool,
+    pack_size: Option<usize>,
 ) -> Result<Value, String> {
     let mut settings = load_settings();
     settings.onboarding_completed = true;
@@ -225,13 +234,16 @@ pub async fn complete_onboarding(
     let api_url = config::resolve_api_url(&settings.api_url);
     let token = config::resolve_sync_token(&settings.sync_token);
 
-    // Ensure metadata is fresh before resolving starter pack
-    let _ = sync_metadata_with_server(&api_url, &token, |_, _| {}).await;
+    // Ensure metadata exists locally before resolving starter pack; skip blocking fetch if already populated
+    if load_local_metadata().wallpaper_metadata.is_empty() {
+        let _ = sync_metadata_with_server(&api_url, &token, |_, _| {}).await;
+    }
 
-    let enqueued = starter_pack::enqueue_curated_starter_pack(
+    let enqueued = starter_pack::enqueue_curated_starter_pack_with_limit(
         &api_url,
         &token,
         &settings.preferred_categories,
+        if skip { None } else { pack_size },
     )
     .await
     .unwrap_or(0);
@@ -310,6 +322,43 @@ pub async fn enqueue_category(app: AppHandle, category: String) -> Result<usize,
 }
 
 #[tauri::command]
+pub async fn enqueue_remaining_wallpapers(
+    app: AppHandle,
+    include_ignored: Option<bool>,
+) -> Result<Value, String> {
+    let force_ignored = include_ignored.unwrap_or(false);
+    let q_map = GLOBAL_DOWNLOAD_MANAGER.get_item_snapshots().await;
+    let snapshot = catalog::build_catalog_items(Some(&app), None, &q_map);
+    let remaining_hashes: Vec<String> = snapshot
+        .into_iter()
+        .filter(|it| {
+            matches!(
+                it.download_state,
+                catalog::DownloadState::CloudOnly | catalog::DownloadState::DownloadFailed
+            )
+        })
+        .map(|it| it.hash)
+        .collect();
+
+    let total_candidates = remaining_hashes.len();
+    let enqueued = GLOBAL_DOWNLOAD_MANAGER
+        .enqueue_hashes_with_options(remaining_hashes, "download_all_remaining", force_ignored)
+        .await?;
+
+    Ok(serde_json::json!({
+        "success": true,
+        "enqueuedCount": enqueued,
+        "totalCandidates": total_candidates
+    }))
+}
+
+#[tauri::command]
+pub async fn clear_failed_downloads() -> DownloadQueueStatus {
+    GLOBAL_DOWNLOAD_MANAGER.clear_failed().await;
+    GLOBAL_DOWNLOAD_MANAGER.get_status().await
+}
+
+#[tauri::command]
 pub async fn get_download_queue_status() -> DownloadQueueStatus {
     GLOBAL_DOWNLOAD_MANAGER.get_status().await
 }
@@ -359,6 +408,7 @@ pub async fn apply_wallpaper_to_monitor(
     hash: Option<String>,
     rotation_deg: Option<u16>,
     fit_mode: Option<String>,
+    enhance: Option<image_proc::EnhanceSettings>,
 ) -> Result<Value, String> {
     let mut target_path = absolute_path.unwrap_or_default();
 
@@ -381,8 +431,9 @@ pub async fn apply_wallpaper_to_monitor(
             GLOBAL_DOWNLOAD_MANAGER
                 .enqueue_hashes(vec![h.clone()], "apply_on_demand")
                 .await?;
-            // Poll briefly up to 30s until single item arrives
-            for _ in 0..150 {
+            // Poll up to 45s, returning immediately if download manager reports failure
+            let mut failed_reason: Option<String> = None;
+            for _ in 0..225 {
                 if expected_dest.exists() {
                     if let Ok(m) = fs::metadata(&expected_dest) {
                         if m.len() >= 512 {
@@ -390,7 +441,17 @@ pub async fn apply_wallpaper_to_monitor(
                         }
                     }
                 }
+                let q_map = GLOBAL_DOWNLOAD_MANAGER.get_item_snapshots().await;
+                if let Some(snap) = q_map.get(&h) {
+                    if let Some(err) = &snap.failed_error {
+                        failed_reason = Some(err.clone());
+                        break;
+                    }
+                }
                 tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            if let Some(reason) = failed_reason {
+                return Err(format!("Failed downloading wallpaper: {}", reason));
             }
         }
         if !expected_dest.exists() {
@@ -403,11 +464,46 @@ pub async fn apply_wallpaper_to_monitor(
     let fit = fit_mode.unwrap_or_else(|| "fill".to_string());
     let mon_opt = monitor_id.as_deref();
 
+    // Handle live video / animated wallpapers seamlessly if chosen directly
+    if live_engine::detect_live_media_kind(&target_path).is_some() {
+        let live_st = live_engine::start_live_wallpaper(&app, mon_opt, &target_path, Some(&fit))?;
+        let filename = Path::new(&target_path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        let _ = app.emit(
+            "wallpaper:changed",
+            serde_json::json!({
+                "path": target_path,
+                "appliedPath": target_path,
+                "filename": filename,
+                "monitorId": monitor_id,
+                "mediaType": live_st.media_kind,
+                "live": true
+            }),
+        );
+        return Ok(serde_json::json!({
+            "success": true,
+            "path": target_path,
+            "appliedPath": target_path,
+            "live": true,
+            "liveStatus": live_st
+        }));
+    }
+
+    // Switching back to a static wallpaper stops any active WorkerW live video overlay
+    if !live_engine::get_status().active_monitors.is_empty() {
+        let _ = live_engine::stop_live_wallpapers(&app);
+    }
+
+    let applied_enhance = enhance.unwrap_or_else(|| load_settings().enhance);
     let applied_path = tokio::task::spawn_blocking({
         let mon_s = monitor_id.clone();
         let tp = target_path.clone();
         let fit_c = fit.clone();
-        move || wallpaper_engine::set_wallpaper_for_monitor(mon_s.as_deref(), &tp, rot, &fit_c)
+        let enh_c = applied_enhance.clone();
+        move || wallpaper_engine::set_wallpaper_for_monitor_enhanced(mon_s.as_deref(), &tp, rot, &fit_c, &enh_c)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -458,7 +554,21 @@ pub async fn apply_wallpaper_to_monitor(
 
 #[tauri::command]
 pub async fn set_wallpaper(app: AppHandle, absolute_path: String) -> Result<Value, String> {
-    apply_wallpaper_to_monitor(app, None, Some(absolute_path), None, Some(0), Some("fill".to_string())).await
+    apply_wallpaper_to_monitor(app, None, Some(absolute_path), None, Some(0), Some("fill".to_string()), None).await
+}
+
+#[tauri::command]
+pub fn update_enhance_settings(enhance: image_proc::EnhanceSettings) -> Result<Value, String> {
+    let mut s = load_settings();
+    s.enhance = enhance.resolved();
+    save_settings(&s)?;
+    Ok(serde_json::json!({ "success": true, "enhance": s.enhance }))
+}
+
+#[tauri::command]
+pub fn clear_enhance_cache() -> Result<Value, String> {
+    let removed = image_proc::clear_rendered_cache();
+    Ok(serde_json::json!({ "success": true, "removedCount": removed }))
 }
 
 /// One-time repair helper for users upgrading from v5.2.x whose files on disk were rotated portrait->landscape or vice-versa.
@@ -655,15 +765,27 @@ pub async fn upload_wallpapers(
     app: AppHandle,
     file_data_array: Vec<UploadedFilePayload>,
 ) -> Result<(), String> {
-    let dir = config::wallpapers_dir();
+    let static_dir = config::wallpapers_dir();
+    let live_dir = config::live_packs_dir();
     for item in file_data_array {
         let ext = Path::new(&item.name)
             .extension()
             .and_then(|e| e.to_str())
             .unwrap_or("jpg");
-        let name = format!("{}_{}.{}", now_millis(), uuid::Uuid::new_v4(), ext);
-        let dest = dir.join(name);
-        if fs::write(&dest, &item.data).is_ok() {
+        let ext_lower = ext.to_ascii_lowercase();
+        let is_live = ext_lower == "mp4" || ext_lower == "webm" || ext_lower == "gif";
+        let dest_dir = if is_live { &live_dir } else { &static_dir };
+        let clean_stem = Path::new(&item.name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("wallpaper")
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect::<String>();
+        let prefix = if clean_stem.is_empty() { "wp" } else { &clean_stem };
+        let name = format!("{}_{}.{}", prefix, now_millis(), ext_lower);
+        let dest = dest_dir.join(name);
+        if fs::write(&dest, &item.data).is_ok() && !is_live {
             let _ = image_proc::ensure_webp_thumbnail(&dest);
         }
     }
@@ -1119,6 +1241,46 @@ pub async fn clear_ignored_update_cmd(app: AppHandle) -> UpdateStateSnapshot {
 #[tauri::command]
 pub fn get_live_capabilities() -> LiveEngineCapabilities {
     live_engine::get_capabilities()
+}
+
+#[tauri::command]
+pub fn get_live_status() -> LiveWallpaperStatus {
+    live_engine::get_status()
+}
+
+#[tauri::command]
+pub fn set_live_wallpaper(
+    app: AppHandle,
+    monitor_id: Option<String>,
+    absolute_path: String,
+    fit_mode: Option<String>,
+) -> Result<LiveWallpaperStatus, String> {
+    live_engine::start_live_wallpaper(&app, monitor_id.as_deref(), &absolute_path, fit_mode.as_deref())
+}
+
+#[tauri::command]
+pub fn stop_live_wallpaper(app: AppHandle) -> LiveWallpaperStatus {
+    live_engine::stop_live_wallpapers(&app)
+}
+
+#[tauri::command]
+pub fn toggle_live_pause_on_fullscreen(app: AppHandle, enabled: bool) -> Result<LiveWallpaperStatus, String> {
+    let mut s = load_settings();
+    s.live_pause_on_fullscreen = enabled;
+    save_settings(&s)?;
+    let st = live_engine::get_status();
+    let _ = app.emit("live:status-changed", &st);
+    Ok(st)
+}
+
+#[tauri::command]
+pub fn toggle_live_pause_on_battery(app: AppHandle, enabled: bool) -> Result<LiveWallpaperStatus, String> {
+    let mut s = load_settings();
+    s.live_pause_on_battery = enabled;
+    save_settings(&s)?;
+    let st = live_engine::get_status();
+    let _ = app.emit("live:status-changed", &st);
+    Ok(st)
 }
 
 #[tauri::command]

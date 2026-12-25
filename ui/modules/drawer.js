@@ -4,6 +4,61 @@ import { resolveWallpaperSrc, showToast } from "./utils.js";
 import { renderCatalog, applyDynamicAccentColor, resetDynamicAccentColor } from "./gallery.js";
 import { checkReviewEligibility } from "./modal.js";
 
+const ENHANCE_PRESETS = {
+    off: { preset: "off", upscaleToDisplay: false, sharpness: 0, contrast: 0, vibrance: 0, brightness: 0, shadowLift: 0 },
+    crisp: { preset: "crisp", upscaleToDisplay: true, sharpness: 0.42, contrast: 0.08, vibrance: 0.06, brightness: 0, shadowLift: 0 },
+    vivid: { preset: "vivid", upscaleToDisplay: true, sharpness: 0.30, contrast: 0.12, vibrance: 0.20, brightness: 0.01, shadowLift: 0 },
+    amoled: { preset: "amoled", upscaleToDisplay: true, sharpness: 0.32, contrast: 0.18, vibrance: 0.10, brightness: -0.04, shadowLift: -0.06 },
+    cinema: { preset: "cinema", upscaleToDisplay: false, sharpness: 0.18, contrast: 0.06, vibrance: -0.06, brightness: 0.02, shadowLift: 0.06 },
+    soft: { preset: "soft", upscaleToDisplay: false, sharpness: 0.12, contrast: -0.04, vibrance: -0.08, brightness: -0.02, shadowLift: 0.03 },
+};
+
+let currentEnhance = { ...ENHANCE_PRESETS.off };
+
+function applyDrawerEnhancePreview(compareOriginal = false) {
+    const imgEl = document.getElementById("drawerImage");
+    if (!imgEl) return;
+    if (compareOriginal || currentEnhance.preset === "off") {
+        imgEl.style.filter = "";
+        return;
+    }
+    const c = (1 + Number(currentEnhance.contrast || 0) * 0.85).toFixed(3);
+    const s = (1 + Number(currentEnhance.vibrance || 0) * 0.95).toFixed(3);
+    const b = (1 + Number(currentEnhance.brightness || 0) * 0.85).toFixed(3);
+    imgEl.style.filter = `contrast(${c}) saturate(${s}) brightness(${b})`;
+}
+
+function syncEnhanceUI() {
+    const presetRow = document.getElementById("drawerEnhancePresets");
+    if (presetRow) {
+        presetRow.querySelectorAll(".enhance-chip").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.preset === currentEnhance.preset);
+        });
+    }
+    const sharpIn = document.getElementById("enhSharpInput");
+    const conIn = document.getElementById("enhContrastInput");
+    const vibIn = document.getElementById("enhVibranceInput");
+    const brIn = document.getElementById("enhBrightInput");
+    const upIn = document.getElementById("enhUpscaleCheck");
+
+    if (sharpIn) sharpIn.value = String(currentEnhance.sharpness ?? 0);
+    if (conIn) conIn.value = String(currentEnhance.contrast ?? 0);
+    if (vibIn) vibIn.value = String(currentEnhance.vibrance ?? 0);
+    if (brIn) brIn.value = String(currentEnhance.brightness ?? 0);
+    if (upIn) upIn.checked = !!currentEnhance.upscaleToDisplay;
+
+    const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = Number(v || 0).toFixed(2);
+    };
+    setVal("enhSharpVal", currentEnhance.sharpness);
+    setVal("enhContrastVal", currentEnhance.contrast);
+    setVal("enhVibranceVal", currentEnhance.vibrance);
+    setVal("enhBrightVal", currentEnhance.brightness);
+
+    applyDrawerEnhancePreview(false);
+}
+
 function populateDrawerMonitorControls() {
     const monitorSelect = document.getElementById("drawerMonitorSelect");
     const fitSelect = document.getElementById("drawerFitSelect");
@@ -11,14 +66,26 @@ function populateDrawerMonitorControls() {
 
     const currentVal = monitorSelect.value || store.state.selectedMonitorId || "all";
     monitorSelect.innerHTML = '<option value="all">All Monitors</option>';
-    (store.state.monitors || []).forEach((m) => {
+    (store.state.monitors || []).forEach((m, idx) => {
         const opt = document.createElement("option");
         opt.value = m.id;
-        opt.textContent = `${m.label || m.name} (${m.width}x${m.height})`;
+        const displayName = m.deviceName || m.label || m.name || `Display ${m.index || idx + 1}`;
+        opt.textContent = `${displayName} (${m.width}x${m.height})`;
         monitorSelect.appendChild(opt);
     });
     monitorSelect.value = Array.from(monitorSelect.options).some(o => o.value === currentVal) ? currentVal : "all";
-    if (fitSelect && !fitSelect.value) fitSelect.value = "fill";
+
+    const selectedMon = (store.state.monitors || []).find(m => m.id === monitorSelect.value);
+    if (fitSelect) {
+        fitSelect.value = selectedMon?.fitMode || "fill";
+    }
+    const rotationGroup = document.getElementById("drawerRotationGroup");
+    if (rotationGroup) {
+        const targetDeg = Number(selectedMon?.rotationDeg || 0);
+        rotationGroup.querySelectorAll(".rot-chip").forEach((chip) => {
+            chip.classList.toggle("active", Number(chip.dataset.deg || 0) === targetDeg);
+        });
+    }
 }
 
 function isOfflineItem(imgData) {
@@ -60,8 +127,43 @@ export function openDetailDrawer(imgData) {
     populateDrawerMonitorControls();
     updateDrawerDownloadButton(imgData);
 
+    const savedEnh = store.state.settings?.enhance;
+    if (savedEnh && savedEnh.preset) {
+        currentEnhance = { ...ENHANCE_PRESETS.off, ...savedEnh };
+    } else {
+        currentEnhance = { ...ENHANCE_PRESETS.off };
+    }
+    syncEnhanceUI();
+
     const previewSrc = resolveWallpaperSrc(imgData, false);
-    if (drawerImage) drawerImage.src = previewSrc;
+    const isVideoItem = imgData.mediaType === "video";
+    const isLiveItem = isVideoItem || imgData.mediaType === "animated";
+    const drawerVideo = document.getElementById("drawerVideo");
+    if (drawerImage) {
+        if (isVideoItem) {
+            drawerImage.classList.add("hidden");
+            drawerImage.src = "";
+        } else {
+            drawerImage.classList.remove("hidden");
+            drawerImage.src = previewSrc;
+        }
+    }
+    if (drawerVideo) {
+        if (isVideoItem) {
+            drawerVideo.src = previewSrc;
+            drawerVideo.classList.remove("hidden");
+            drawerVideo.play().catch(() => {});
+        } else {
+            drawerVideo.pause();
+            drawerVideo.removeAttribute("src");
+            drawerVideo.classList.add("hidden");
+        }
+    }
+
+    const drawerApplySpan = document.querySelector("#drawerApplyBtn span");
+    if (drawerApplySpan) {
+        drawerApplySpan.textContent = isLiveItem ? "Run as Live Wallpaper" : "Apply to Display";
+    }
     if (drawerFileName) drawerFileName.textContent = imgData.filename;
     if (drawerResolution) drawerResolution.textContent = imgData.resolution || "Loading...";
 
@@ -125,6 +227,12 @@ export function closeDetailDrawer() {
     if (detailDrawer) {
         detailDrawer.classList.add("hidden");
     }
+    const drawerVideo = document.getElementById("drawerVideo");
+    if (drawerVideo) {
+        drawerVideo.pause();
+        drawerVideo.removeAttribute("src");
+        drawerVideo.classList.add("hidden");
+    }
     store.state.currentSelectedImage = null;
     resetDynamicAccentColor();
 }
@@ -187,8 +295,78 @@ export function initDrawer() {
     const closeDrawerBtn = document.getElementById("closeDrawerBtn");
     const monitorSelect = document.getElementById("drawerMonitorSelect");
     const rotationGroup = document.getElementById("drawerRotationGroup");
+    const enhancePresets = document.getElementById("drawerEnhancePresets");
+    const enhanceSliders = document.getElementById("drawerEnhanceSliders");
+    const toggleTuneBtn = document.getElementById("drawerToggleFineTuneBtn");
+    const compareBtn = document.getElementById("drawerCompareOrigBtn");
+    const upscaleCheck = document.getElementById("enhUpscaleCheck");
+    const clearCacheBtn = document.getElementById("drawerClearEnhanceCacheBtn");
 
     let selectedRotationDeg = 0;
+
+    if (enhancePresets) {
+        enhancePresets.querySelectorAll(".enhance-chip").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                const name = chip.dataset.preset || "off";
+                const base = ENHANCE_PRESETS[name] || ENHANCE_PRESETS.off;
+                currentEnhance = { ...base };
+                syncEnhanceUI();
+            });
+        });
+    }
+
+    if (toggleTuneBtn && enhanceSliders) {
+        toggleTuneBtn.addEventListener("click", () => {
+            enhanceSliders.classList.toggle("hidden");
+        });
+    }
+
+    const bindSlider = (id, key) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener("input", () => {
+            currentEnhance = {
+                ...currentEnhance,
+                preset: "custom",
+                [key]: Number(el.value),
+            };
+            syncEnhanceUI();
+        });
+    };
+    bindSlider("enhSharpInput", "sharpness");
+    bindSlider("enhContrastInput", "contrast");
+    bindSlider("enhVibranceInput", "vibrance");
+    bindSlider("enhBrightInput", "brightness");
+
+    if (upscaleCheck) {
+        upscaleCheck.addEventListener("change", () => {
+            currentEnhance = {
+                ...currentEnhance,
+                upscaleToDisplay: !!upscaleCheck.checked,
+            };
+            if (currentEnhance.preset === "off" && upscaleCheck.checked) {
+                currentEnhance.preset = "custom";
+            }
+            syncEnhanceUI();
+        });
+    }
+
+    if (compareBtn) {
+        const showOrig = () => applyDrawerEnhancePreview(true);
+        const showEnh = () => applyDrawerEnhancePreview(false);
+        compareBtn.addEventListener("mousedown", showOrig);
+        compareBtn.addEventListener("mouseup", showEnh);
+        compareBtn.addEventListener("mouseleave", showEnh);
+        compareBtn.addEventListener("touchstart", showOrig, { passive: true });
+        compareBtn.addEventListener("touchend", showEnh);
+    }
+
+    if (clearCacheBtn && window.api.clearEnhanceCache) {
+        clearCacheBtn.addEventListener("click", async () => {
+            const res = await window.api.clearEnhanceCache();
+            showToast(`Cleared ${res?.removedCount || 0} cached render(s).`, "info");
+        });
+    }
 
     if (monitorSelect) {
         monitorSelect.addEventListener("change", () => {
@@ -232,33 +410,54 @@ export function initDrawer() {
             const monitorId = document.getElementById("drawerMonitorSelect")?.value || "all";
             const fitMode = document.getElementById("drawerFitSelect")?.value || "fill";
 
+            const activeRotChip = rotationGroup?.querySelector(".rot-chip.active");
+            const activeRotDeg = activeRotChip ? Number(activeRotChip.dataset.deg || 0) : selectedRotationDeg;
             drawerApplyBtn.disabled = true;
             drawerApplyBtn.querySelector("span").textContent = isOfflineItem(currentImg) ? "Applying..." : "Downloading & Applying...";
             try {
+                const saveDefault = !!document.getElementById("enhSaveDefaultCheck")?.checked;
+                if (saveDefault && window.api.updateEnhanceSettings) {
+                    await window.api.updateEnhanceSettings(currentEnhance);
+                }
                 if (window.api.applyWallpaperToMonitor) {
                     const res = await window.api.applyWallpaperToMonitor({
                         monitorId,
                         path: currentImg.path || "",
                         hash,
-                        rotationDeg: selectedRotationDeg,
-                        fitMode
+                        rotationDeg: activeRotDeg,
+                        fitMode,
+                        enhance: currentEnhance,
                     });
                     if (res && res.error) {
                         throw new Error(res.error);
                     }
-                    showToast(`Applied wallpaper to ${monitorId === "all" ? "all displays" : monitorId}!`, "success");
+                    const monObj = (store.state.monitors || []).find(m => m.id === monitorId);
+                    const monLabel = monitorId === "all"
+                        ? "all displays"
+                        : (monObj?.deviceName || monObj?.label || `Display ${monObj?.index || ""}`.trim());
+                    showToast(`Applied wallpaper to ${monLabel}!`, "success");
+                    if (res?.path) {
+                        currentImg.path = res.path;
+                        currentImg.downloadState = "available_offline";
+                        updateDrawerDownloadButton(currentImg);
+                    }
                 } else {
                     await window.api.setWallpaper(currentImg.path);
                     showToast("Desktop wallpaper applied!", "success");
                 }
                 store.state.settings = await window.api.getSettings();
+                await store.refreshMonitors();
                 import("./controlPanel.js").then(m => m.updateNowPlayingCard(currentImg));
                 checkReviewEligibility();
             } catch (err) {
                 showToast("Failed to apply wallpaper: " + err.message, "error");
             }
             drawerApplyBtn.disabled = false;
-            drawerApplyBtn.querySelector("span").textContent = "Apply to Display";
+            const applySpan = drawerApplyBtn.querySelector("span");
+            if (applySpan) {
+                const isLive = currentImg.mediaType === "video" || currentImg.mediaType === "animated";
+                applySpan.textContent = isLive ? "Run as Live Wallpaper" : "Apply to Display";
+            }
         });
     }
 

@@ -3,6 +3,12 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import crypto from "crypto";
 import { imageSize } from "image-size";
+import { recountCollectionWallpapers, slugify } from "@/utils/collectionHelpers";
+import {
+  readStorageJson,
+  WallpaperOverrideRecord,
+  writeStorageJson,
+} from "@/utils/cloudStore";
 
 type DbError = {
   message: string;
@@ -67,6 +73,27 @@ export async function POST(request: Request) {
           .split(",")
           .map((id) => Number(id.trim()))
           .filter(Number.isFinite);
+      }
+    }
+
+    const primaryCategoryRaw = formData.get("primary_category");
+    const primaryCategory =
+      typeof primaryCategoryRaw === "string" ? primaryCategoryRaw.trim() : "";
+
+    const qualityRaw = formData.get("quality");
+    const explicitQuality = typeof qualityRaw === "string" ? qualityRaw.trim() : "";
+
+    const tagNamesRaw = formData.get("tag_names");
+    let rawTagNames: string[] = [];
+    if (typeof tagNamesRaw === "string" && tagNamesRaw.trim()) {
+      try {
+        const parsed = JSON.parse(tagNamesRaw);
+        if (Array.isArray(parsed)) rawTagNames = parsed.map(String);
+      } catch {
+        rawTagNames = tagNamesRaw
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean);
       }
     }
 
@@ -159,6 +186,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: uploadError.message }, { status: 500 });
     }
 
+    const orientation = height > width ? "portrait" : "landscape";
+    const resolvedQuality =
+      explicitQuality ||
+      (width >= 3600 ? "4K UHD" : width >= 2400 ? "2K QHD" : "HD");
+
     const { data: row, error: insertError } = await supabaseAdmin
       .from("wallpapers")
       .insert([
@@ -166,6 +198,8 @@ export async function POST(request: Request) {
           file_name: file.name,
           storage_path: storagePath,
           hash,
+          orientation,
+          quality: resolvedQuality,
         },
       ])
       .select("id, file_name, storage_path, hash, created_at")
@@ -190,8 +224,39 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: dbError.message }, { status: 500 });
     }
 
-    if (row && Array.isArray(tagIds) && tagIds.length > 0) {
-      const insertRows = tagIds.map((tagId) => ({
+    // Resolve comma-entered tag names cleanly alongside selected tag IDs
+    const finalTagIds = new Set<number>(Array.isArray(tagIds) ? tagIds : []);
+    if (rawTagNames.length > 0) {
+      const { data: allTags } = await supabaseAdmin.from("tags").select("id, name, slug");
+      const bySlug = new Map<string, number>();
+      for (const t of allTags || []) {
+        if (t.slug) bySlug.set(String(t.slug).toLowerCase(), Number(t.id));
+        if (t.name) bySlug.set(slugify(String(t.name)), Number(t.id));
+      }
+      for (const rawName of rawTagNames) {
+        const clean = rawName.trim().replace(/^#+/, "");
+        const slug = slugify(clean);
+        if (!slug) continue;
+        const existingId = bySlug.get(slug);
+        if (existingId) {
+          finalTagIds.add(existingId);
+        } else {
+          const { data: insertedTag } = await supabaseAdmin
+            .from("tags")
+            .insert([{ name: clean, slug }])
+            .select("id")
+            .single();
+          if (insertedTag?.id) {
+            const idNum = Number(insertedTag.id);
+            bySlug.set(slug, idNum);
+            finalTagIds.add(idNum);
+          }
+        }
+      }
+    }
+
+    if (row && finalTagIds.size > 0) {
+      const insertRows = Array.from(finalTagIds).map((tagId) => ({
         wallpaper_id: row.id,
         tag_id: tagId,
       }));
@@ -215,7 +280,25 @@ export async function POST(request: Request) {
         .insert(colInsertRows);
       if (colLinkErr) {
         console.error("Failed to link wallpaper to collection(s) on upload:", colLinkErr.message);
+      } else {
+        await recountCollectionWallpapers(supabaseAdmin);
       }
+    }
+
+    if (row && (primaryCategory || buffer.byteLength > 0)) {
+      const overridesMap = await readStorageJson<Record<string, WallpaperOverrideRecord>>(
+        supabaseAdmin,
+        "metadata_overrides.json",
+        {}
+      );
+      overridesMap[String(row.id)] = {
+        ...(overridesMap[String(row.id)] || {}),
+        ...(primaryCategory ? { primary_category: primaryCategory } : {}),
+        file_size: buffer.byteLength,
+        storage_provider: "imagekit_supabase",
+        updated_at: new Date().toISOString(),
+      };
+      await writeStorageJson(supabaseAdmin, "metadata_overrides.json", overridesMap);
     }
 
     const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;

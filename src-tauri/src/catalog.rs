@@ -58,6 +58,14 @@ fn is_supported_image(name: &str) -> bool {
         || lower.ends_with(".webp")
 }
 
+fn is_supported_live_media(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".mp4")
+        || lower.ends_with(".webm")
+        || lower.ends_with(".gif")
+        || lower.ends_with(".webp")
+}
+
 fn parse_iso_ms(iso: Option<&str>) -> u64 {
     iso.and_then(|s| DateTime::parse_from_rfc3339(s).ok())
         .map(|dt| dt.timestamp_millis().max(0) as u64)
@@ -309,6 +317,56 @@ pub fn build_catalog_items(
                     },
                 );
             }
+        }
+    }
+
+    // 4. Scan local live_packs/ for animated/video wallpapers (.mp4, .webm, .gif, animated .webp)
+    let live_dir = config::live_packs_dir();
+    if let Ok(entries) = fs::read_dir(&live_dir) {
+        for ent in entries.flatten() {
+            let p = ent.path();
+            let name = ent.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || !p.is_file() || !is_supported_live_media(&name) {
+                continue;
+            }
+            let (disk_mtime, size) = stat_mtime_and_size(&p);
+            if size == 0 {
+                continue;
+            }
+            let stem = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| name.clone());
+            let clean_path = crate::wallpaper_engine::strip_unc_prefix(&p.to_string_lossy());
+            let lower = name.to_ascii_lowercase();
+            let mtype = if lower.ends_with(".mp4") || lower.ends_with(".webm") {
+                "video"
+            } else {
+                "animated"
+            };
+
+            let key = format!("live_{}", stem);
+            by_hash.entry(key.clone()).or_insert_with(|| CatalogWallpaperItem {
+                id: key.clone(),
+                hash: key,
+                filename: name,
+                path: clean_path.clone(),
+                thumb_path: clean_path,
+                remote_url: None,
+                thumb_url: None,
+                mtime_ms: disk_mtime,
+                size_bytes: size,
+                download_state: DownloadState::AvailableOffline,
+                progress: 100,
+                download_error: None,
+                primary_category: Some("Live".to_string()),
+                quality_score: 75,
+                orientation: Some("landscape".to_string()),
+                quality: Some("Live".to_string()),
+                storage_provider: Some("local".to_string()),
+                object_key: None,
+                media_type: mtype.to_string(),
+            });
         }
     }
 

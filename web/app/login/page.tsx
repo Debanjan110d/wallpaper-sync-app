@@ -22,13 +22,20 @@ export default function LoginPage() {
       });
 
       if (res.ok) {
-        router.push("/");
+        let nextPath = "/";
+        if (typeof window !== "undefined") {
+          const candidate = new URLSearchParams(window.location.search).get("next") || "/";
+          if (candidate.startsWith("/") && !candidate.startsWith("//")) {
+            nextPath = candidate;
+          }
+        }
+        router.push(nextPath);
         router.refresh();
       } else {
         const data = await res.json();
         setError(data.error || "Login failed");
       }
-    } catch (err) {
+    } catch {
       setError("An error occurred during login.");
     } finally {
       setLoading(false);

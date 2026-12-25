@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wallpaper Sync Live Renderer</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090a0d;
+      pointer-events: none;
+      user-select: none;
+    }
+    #liveStage {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      overflow: hidden;
+    }
+    video, img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+      will-change: auto;
+    }
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="liveStage">
+    <video id="liveVideo" class="hidden" autoplay loop muted playsinline preload="auto" disablePictureInPicture></video>
+    <img id="liveImage" class="hidden" alt="" decoding="async" />
+  </div>
+
+  <script>
+    (function () {
+      const videoEl = document.getElementById("liveVideo");
+      const imgEl = document.getElementById("liveImage");
+      let activeKind = "video";
+      let pausedState = false;
+      let playbackRate = 1.0;
+
+      function convertLocalSrc(rawPath) {
+        if (!rawPath) return "";
+        if (/^https?:\/\//i.test(rawPath) || rawPath.startsWith("asset:") || rawPath.startsWith("blob:")) {
+          return rawPath;
+        }
+        if (window.__TAURI__?.core?.convertFileSrc) {
+          return window.__TAURI__.core.convertFileSrc(rawPath);
+        }
+        const normalized = String(rawPath).replace(/\\/g, "/");
+        const withSlash = normalized.startsWith("/") ? normalized : "/" + normalized;
+        return encodeURI("http://asset.localhost" + withSlash);
+      }
+
+      function applyMedia({ src, kind, fit, speed }) {
+        const resolvedUrl = convertLocalSrc(src);
+        const objectFit = fit === "contain" || fit === "fill" ? fit : "cover";
+        activeKind = kind === "animated" ? "animated" : "video";
+        playbackRate = Number(speed) > 0 ? Number(speed) : 1.0;
+
+        if (activeKind === "animated") {
+          videoEl.pause();
+          videoEl.removeAttribute("src");
+          videoEl.classList.add("hidden");
+
+          imgEl.style.objectFit = objectFit;
+          imgEl.src = resolvedUrl;
+          imgEl.classList.remove("hidden");
+        } else {
+          imgEl.removeAttribute("src");
+          imgEl.classList.add("hidden");
+
+          videoEl.style.objectFit = objectFit;
+          videoEl.muted = true;
+          videoEl.loop = true;
+          videoEl.playbackRate = playbackRate;
+          videoEl.src = resolvedUrl;
+          videoEl.classList.remove("hidden");
+          if (!pausedState) {
+            videoEl.play().catch(() => {});
+          }
+        }
+      }
+
+      function setPlaybackPaused(paused) {
+        pausedState = !!paused;
+        if (activeKind === "video") {
+          if (pausedState) {
+            if (!videoEl.paused) videoEl.pause();
+          } else {
+            if (videoEl.paused && videoEl.src) {
+              videoEl.play().catch(() => {});
+            }
+          }
+        } else if (activeKind === "animated") {
+          imgEl.style.visibility = pausedState ? "hidden" : "visible";
+        }
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const initialPath = params.get("path");
+      if (initialPath) {
+        applyMedia({
+          src: initialPath,
+          kind: params.get("kind") || "video",
+          fit: params.get("fit") || "cover",
+          speed: params.get("speed") || "1.0",
+        });
+      }
+
+      const listen = window.__TAURI__?.event?.listen;
+      if (typeof listen === "function") {
+        listen("live:load-media", (event) => {
+          if (event?.payload) applyMedia(event.payload);
+        });
+        listen("live:playback-control", (event) => {
+          if (event?.payload) setPlaybackPaused(!!event.payload.paused);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

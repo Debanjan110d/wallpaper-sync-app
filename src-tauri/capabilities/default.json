@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for Wallpaper Sync desktop UI",
-  "windows": ["main"],
+  "windows": ["main", "live_bg_*"],
   "permissions": [
     "core:default",
     "core:event:default",

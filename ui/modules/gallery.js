@@ -101,11 +101,28 @@ export function resetFiltersUI() {
     document.querySelectorAll(".category-card").forEach(c => c.classList.remove("active-selected"));
 }
 
+export function updateDownloadRemainingButton() {
+    const btn = document.getElementById("downloadAllRemainingBtn");
+    if (!btn) return;
+    const remaining = (store.state.currentImages || []).filter(
+        (i) => i.downloadState === "cloud_only" || i.downloadState === "download_failed"
+    ).length;
+    if (remaining > 0) {
+        btn.style.display = "";
+        btn.textContent = `Download Remaining (${remaining})`;
+    } else {
+        btn.style.display = "none";
+    }
+}
+
 function wireCatalogActionControls() {
     const categoryFilter = document.getElementById("categoryFilter");
     const downloadStateFilter = document.getElementById("downloadStateFilter");
     const downloadFilteredBtn = document.getElementById("downloadFilteredBtn");
+    const downloadAllRemainingBtn = document.getElementById("downloadAllRemainingBtn");
     const toggleBulkBtn = document.getElementById("toggleBulkSelectBtn");
+
+    updateDownloadRemainingButton();
 
     if (categoryFilter && !categoryFilter.dataset.wired) {
         categoryFilter.dataset.wired = "true";
@@ -129,6 +146,26 @@ function wireCatalogActionControls() {
             renderCatalog();
         });
     }
+    if (downloadAllRemainingBtn && !downloadAllRemainingBtn.dataset.wired) {
+        downloadAllRemainingBtn.dataset.wired = "true";
+        downloadAllRemainingBtn.addEventListener("click", async () => {
+            if (!window.api.enqueueRemainingWallpapers) return;
+            downloadAllRemainingBtn.disabled = true;
+            try {
+                const res = await window.api.enqueueRemainingWallpapers(false);
+                if (res?.enqueuedCount > 0) {
+                    showToast(`Queued ${res.enqueuedCount} remaining wallpaper(s) for offline download!`, "success");
+                } else {
+                    showToast("All available wallpapers are already offline.", "info");
+                }
+            } catch (err) {
+                showToast("Could not queue remaining wallpapers: " + err.message, "error");
+            } finally {
+                downloadAllRemainingBtn.disabled = false;
+                updateDownloadRemainingButton();
+            }
+        });
+    }
     if (downloadFilteredBtn && !downloadFilteredBtn.dataset.wired) {
         downloadFilteredBtn.dataset.wired = "true";
         downloadFilteredBtn.addEventListener("click", async () => {
@@ -142,6 +179,11 @@ function wireCatalogActionControls() {
             if (catVal && window.api.enqueueCategory) {
                 const count = await window.api.enqueueCategory(catVal);
                 showToast(count > 0 ? `Queued ${count} ${catVal} wallpaper(s) for download` : `All ${catVal} wallpapers are already offline.`, "info");
+                return;
+            }
+            if (window.api.enqueueRemainingWallpapers) {
+                const res = await window.api.enqueueRemainingWallpapers(false);
+                showToast(res?.enqueuedCount > 0 ? `Queued ${res.enqueuedCount} remaining wallpaper(s) for download!` : "All wallpapers are already offline.", "info");
                 return;
             }
             showToast("Select a Category or Collection filter first to batch download it.", "info");
@@ -710,6 +752,7 @@ export function renderCatalog() {
     const gallery = document.getElementById("gallery");
     if (!gallery) return;
     gallery.innerHTML = "";
+    updateDownloadRemainingButton();
 
     const globalSearchInput = document.getElementById("globalSearchInput");
     const categoryFilter = document.getElementById("categoryFilter");
@@ -875,15 +918,32 @@ export function renderCatalog() {
                 card.classList.add("selected");
             }
 
-            const img = document.createElement("img");
-            img.className = "card-img";
+            const isVideo = imgData.mediaType === "video";
+            const isAnimated = imgData.mediaType === "animated";
             const cacheBuster = imgData.mtimeMs ? `?v=${imgData.mtimeMs}` : "";
             const previewSrc = resolveWallpaperSrc(imgData, false);
             const isCardOffline = imgData.downloadState === "available_offline" || !!imgData.path;
-            img.src = isCardOffline ? (previewSrc + cacheBuster) : previewSrc;
-            img.alt = imgData.filename;
-            img.loading = "lazy";
-            img.decoding = "async";
+
+            const mediaEl = isVideo ? document.createElement("video") : document.createElement("img");
+            mediaEl.className = "card-img";
+            if (isVideo) {
+                mediaEl.src = previewSrc;
+                mediaEl.muted = true;
+                mediaEl.loop = true;
+                mediaEl.playsInline = true;
+                mediaEl.preload = "metadata";
+                card.addEventListener("mouseenter", () => {
+                    mediaEl.play().catch(() => {});
+                });
+                card.addEventListener("mouseleave", () => {
+                    if (!mediaEl.paused) mediaEl.pause();
+                });
+            } else {
+                mediaEl.src = isCardOffline ? (previewSrc + cacheBuster) : previewSrc;
+                mediaEl.alt = imgData.filename;
+                mediaEl.loading = "lazy";
+                mediaEl.decoding = "async";
+            }
 
             if (store.state.isManageSlideshowMode) {
                 const overlay = document.createElement("div");
@@ -892,10 +952,17 @@ export function renderCatalog() {
                 overlayText.className = "overlay-text";
                 overlayText.innerText = isWallpaperFavorite(imgData) ? "Selected" : "Select";
                 overlay.appendChild(overlayText);
-                card.appendChild(img);
+                card.appendChild(mediaEl);
                 card.appendChild(overlay);
             } else {
-                card.appendChild(img);
+                card.appendChild(mediaEl);
+                if (isVideo || isAnimated) {
+                    const livePill = document.createElement("span");
+                    livePill.style.cssText =
+                        "position:absolute;bottom:8px;left:8px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:0.4px;background:rgba(232,155,91,0.94);color:#090a0d;z-index:3;pointer-events:none;";
+                    livePill.textContent = isVideo ? "LIVE VIDEO" : "LIVE GIF";
+                    card.appendChild(livePill);
+                }
 
                 const isFav = isWallpaperFavorite(imgData);
                 const favBtn = document.createElement("button");

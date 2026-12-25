@@ -31,7 +31,11 @@ fn filter_offline_pool(
 ) -> Vec<CatalogWallpaperItem> {
     let mut pool: Vec<CatalogWallpaperItem> = items
         .into_iter()
-        .filter(|it| it.download_state == DownloadState::AvailableOffline && !it.path.is_empty())
+        .filter(|it| {
+            it.download_state == DownloadState::AvailableOffline
+                && !it.path.is_empty()
+                && it.media_type == "static"
+        })
         .collect();
 
     if pool.is_empty() {
@@ -113,72 +117,95 @@ pub async fn next_wallpaper_instant(app: Option<&AppHandle>) -> Result<NextWallp
     }
 
     let len = pool.len();
-    let order = settings.slideshow_order.as_str();
-    let mut idx = CURRENT_INDEX.load(Ordering::Relaxed);
-
-    if order == "random" || settings.slideshow_random {
-        let mut next = pseudo_random_usize(len);
-        if len > 1 && next == idx {
-            next = (idx + 1) % len;
-        }
-        idx = next;
-    } else if order == "newest" {
+    let order = settings.slideshow_order.clone();
+    if order == "newest" {
         pool.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms));
-        idx = (idx + 1) % len;
-    } else if order == "shuffle" {
-        let step = (pseudo_random_usize(len.max(2)) % len).max(1);
-        idx = (idx + step) % len;
-    } else {
-        idx = (idx + 1) % len;
     }
 
-    if idx >= len {
-        idx = 0;
-    }
-    CURRENT_INDEX.store(idx, Ordering::Relaxed);
-
-    let chosen = &pool[idx];
-
-    // Apply per-monitor respecting user's non-destructive monitor orientation overrides
+    let max_tries = len.min(4);
+    let mut last_err = None;
     let monitors = enumerate_monitors();
-    if monitors.len() > 1 && settings.per_monitor_orientation_adapt {
-        for mon in &monitors {
-            if live_engine::is_monitor_live(&mon.id) {
-                continue;
+
+    for try_num in 0..max_tries {
+        let mut idx = CURRENT_INDEX.load(Ordering::Relaxed);
+        if try_num > 0 {
+            idx = (idx + 1) % len;
+        } else if order == "random" || settings.slideshow_random {
+            let mut next = pseudo_random_usize(len);
+            if len > 1 && next == idx {
+                next = (idx + 1) % len;
             }
-            let profile = settings.monitors.get(&mon.id);
-            let rot = profile.map(|p| p.rotation_deg).unwrap_or(0);
-            let fit = profile.map(|p| p.fit_mode.as_str()).unwrap_or("fill");
-            let _ = wallpaper_engine::set_wallpaper_for_monitor(
-                Some(&mon.id),
-                &chosen.path,
-                rot,
-                fit,
-            );
+            idx = next;
+        } else if order == "shuffle" {
+            let step = (pseudo_random_usize(len.max(2)) % len).max(1);
+            idx = (idx + step) % len;
+        } else {
+            idx = (idx + 1) % len;
         }
-    } else {
-        wallpaper_engine::set_wallpaper_for_monitor(None, &chosen.path, 0, "fill")?;
+
+        if idx >= len {
+            idx = 0;
+        }
+        CURRENT_INDEX.store(idx, Ordering::Relaxed);
+
+        let chosen = &pool[idx];
+
+        // Apply per-monitor respecting user's non-destructive monitor orientation & fit overrides
+        let apply_res: Result<(), String> = if monitors.len() > 1 && settings.per_monitor_orientation_adapt {
+            let mut applied_any = false;
+            let mut inner_err = None;
+            for mon in &monitors {
+                if live_engine::is_monitor_live(&mon.id) {
+                    continue;
+                }
+                let profile = settings.monitors.get(&mon.id);
+                let rot = profile.map(|p| p.rotation_deg).unwrap_or(0);
+                let fit = profile.map(|p| p.fit_mode.as_str()).unwrap_or("fill");
+                match wallpaper_engine::set_wallpaper_for_monitor(Some(&mon.id), &chosen.path, rot, fit) {
+                    Ok(_) => applied_any = true,
+                    Err(e) => inner_err = Some(e),
+                }
+            }
+            if applied_any { Ok(()) } else { Err(inner_err.unwrap_or_else(|| "No monitor updated".into())) }
+        } else {
+            let mon_profile = monitors
+                .first()
+                .and_then(|m| settings.monitors.get(&m.id))
+                .or_else(|| settings.monitors.values().next());
+            let rot = mon_profile.map(|p| p.rotation_deg).unwrap_or(0);
+            let fit = mon_profile.map(|p| p.fit_mode.as_str()).unwrap_or("fill");
+            wallpaper_engine::set_wallpaper_for_monitor(None, &chosen.path, rot, fit).map(|_| ())
+        };
+
+        match apply_res {
+            Ok(()) => {
+                settings.active_wallpaper = chosen.path.clone();
+                settings.wallpaper_changes_count += 1;
+                let _ = save_settings(&settings);
+
+                if let Some(handle) = app {
+                    let _ = handle.emit(
+                        "wallpaper:changed",
+                        serde_json::json!({
+                            "path": chosen.path,
+                            "filename": Path::new(&chosen.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| chosen.filename.clone())
+                        }),
+                    );
+                }
+
+                return Ok(NextWallpaperResult {
+                    success: true,
+                    path: chosen.path.clone(),
+                    filename: chosen.filename.clone(),
+                });
+            }
+            Err(e) => {
+                last_err = Some(e);
+            }
+        }
     }
 
-    settings.active_wallpaper = chosen.path.clone();
-    settings.wallpaper_changes_count += 1;
-    let _ = save_settings(&settings);
-
-    if let Some(handle) = app {
-        let _ = handle.emit(
-            "wallpaper:changed",
-            serde_json::json!({
-                "path": chosen.path,
-                "filename": Path::new(&chosen.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| chosen.filename.clone())
-            }),
-        );
-    }
-
-    Ok(NextWallpaperResult {
-        success: true,
-        path: chosen.path.clone(),
-        filename: chosen.filename.clone(),
-    })
+    Err(last_err.unwrap_or_else(|| "Failed to apply any wallpaper from pool.".to_string()))
 }
 
 pub fn restart_slideshow_scheduler(app: AppHandle) {

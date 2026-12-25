@@ -408,18 +408,29 @@ export function initSettingsModal() {
     if (forceResyncBtn) {
         forceResyncBtn.addEventListener("click", async () => {
             forceResyncBtn.disabled = true;
-            forceResyncBtn.textContent = "Re-syncing...";
+            forceResyncBtn.textContent = "Queueing...";
             try {
-                showToast("Starting full cloud reconcile...", "info");
-                const res = await window.api.syncFullLibrary(true);
-                if (res && !res.error) {
-                    showToast(`Full re-sync complete! (${res.downloadCount} downloaded)`, "success");
-                    await store.refreshMetadata();
-                    await store.updateWallpaperInfo();
+                if (window.api.enqueueRemainingWallpapers) {
+                    const res = await window.api.enqueueRemainingWallpapers(true);
+                    showToast(
+                        res?.enqueuedCount > 0
+                            ? `Queued ${res.enqueuedCount} remaining/skipped wallpaper(s) for download!`
+                            : "All cloud wallpapers are already offline.",
+                        "success"
+                    );
                     await store.loadWallpapers();
                     await syncSettingsModalValues();
                 } else {
-                    showToast("Re-sync failed: " + (res?.error || "Unknown error"), "error");
+                    const res = await window.api.syncFullLibrary(true);
+                    if (res && !res.error) {
+                        showToast(`Full re-sync complete! (${res.downloadCount} queued)`, "success");
+                        await store.refreshMetadata();
+                        await store.updateWallpaperInfo();
+                        await store.loadWallpapers();
+                        await syncSettingsModalValues();
+                    } else {
+                        showToast("Re-sync failed: " + (res?.error || "Unknown error"), "error");
+                    }
                 }
             } catch (err) {
                 showToast("Error: " + err.message, "error");

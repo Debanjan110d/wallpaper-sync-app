@@ -18,6 +18,9 @@ const CURATED_CATEGORIES = [
 ];
 
 let selectedCategories = new Set();
+let selectedPackSize = 60;
+let completionHideTimer = null;
+let hadActiveQueueSession = false;
 
 function inspectCategoryInDb(cat) {
     const images = store.state.currentImages || [];
@@ -50,10 +53,49 @@ function inspectCategoryInDb(cat) {
     return { count, previewUrl };
 }
 
+async function refreshStarterPreviewLabel() {
+    const countEl = document.getElementById("onboardingSelectedCount");
+    const confirmBtn = document.getElementById("onboardingConfirmBtn");
+    if (!countEl) return;
+
+    const chosen = Array.from(selectedCategories);
+    if (window.api?.previewStarterPack) {
+        try {
+            const p = await window.api.previewStarterPack(chosen, selectedPackSize);
+            if (p && p.totalSelected > 0) {
+                if (chosen.length === 0) {
+                    countEl.textContent = `No styles picked — Universal starter downloads ${p.toDownload} wallpaper(s)`;
+                } else if (p.toDownload === 0) {
+                    countEl.textContent = `${chosen.length} styles (${p.totalSelected} starter picks already offline)`;
+                } else {
+                    countEl.textContent = `Ready: ${p.totalSelected} picks (${p.universalCount} universal + ${p.preferenceMatchedCount} styled · ${p.toDownload} to download)`;
+                }
+                if (confirmBtn && !confirmBtn.disabled) {
+                    confirmBtn.textContent = p.toDownload > 0
+                        ? `Download ${p.toDownload} Starter Wallpapers`
+                        : "Save Style Preferences";
+                }
+                return;
+            }
+        } catch {
+            // fallback below
+        }
+    }
+
+    countEl.textContent = chosen.length > 0
+        ? `${chosen.length} style(s) selected · ~${selectedPackSize} starter pack`
+        : "Pick styles or skip for balanced starter pack";
+}
+
 export function renderOnboardingGrid() {
     const grid = document.getElementById("onboardingCategoryGrid");
-    const countEl = document.getElementById("onboardingSelectedCount");
+    const loadingBar = document.getElementById("onboardingLoadingBar");
     if (!grid) return;
+
+    const hasMeta = Object.keys(store.state.localMetadata?.wallpaper_metadata || {}).length > 0;
+    if (loadingBar) {
+        loadingBar.classList.toggle("hidden", hasMeta);
+    }
 
     grid.innerHTML = "";
     const enriched = CURATED_CATEGORIES.map((cat) => ({
@@ -91,36 +133,26 @@ export function renderOnboardingGrid() {
         grid.appendChild(card);
     });
 
-    if (countEl) {
-        countEl.textContent = selectedCategories.size > 0
-            ? `${selectedCategories.size} selected`
-            : "Select styles you love (optional)";
-    }
+    document.querySelectorAll(".onboarding-size-pill").forEach((pill) => {
+        pill.classList.toggle("active", Number(pill.dataset.packSize) === selectedPackSize);
+    });
+
+    void refreshStarterPreviewLabel();
 }
 
 export function openOnboardingModal(isReEdit = false) {
     const modal = document.getElementById("onboardingModal");
-    const backdrop = document.getElementById("onboardingModalBackdrop");
-    const closeBtn = document.getElementById("onboardingCloseBtn");
     const confirmBtn = document.getElementById("onboardingConfirmBtn");
     const skipBtn = document.getElementById("onboardingSkipBtn");
-
-    if (closeBtn && !closeBtn.dataset.wired) {
-        closeBtn.dataset.wired = "true";
-        closeBtn.addEventListener("click", () => modal?.classList.add("hidden"));
-    }
-    if (backdrop && !backdrop.dataset.wired) {
-        backdrop.dataset.wired = "true";
-        backdrop.addEventListener("click", () => {
-            if (store.state.settings?.onboardingCompleted) {
-                modal?.classList.add("hidden");
-            }
-        });
-    }
     if (!modal) return;
 
     const existing = store.state.settings?.preferredCategories || [];
     selectedCategories = new Set(existing);
+
+    // If brand new user has no categories picked yet, pre-suggest 3 popular genres so one click works cleanly
+    if (!isReEdit && selectedCategories.size === 0) {
+        ["Anime", "Minimal", "Nature"].forEach((c) => selectedCategories.add(c));
+    }
 
     if (confirmBtn) {
         confirmBtn.textContent = isReEdit
@@ -128,7 +160,7 @@ export function openOnboardingModal(isReEdit = false) {
             : "Personalize & Download Starter Pack";
     }
     if (skipBtn) {
-        skipBtn.textContent = isReEdit ? "Cancel" : "Skip (Use Universal Starter Pack)";
+        skipBtn.textContent = isReEdit ? "Cancel" : "Skip (Use Universal Pack)";
     }
 
     renderOnboardingGrid();
@@ -141,6 +173,9 @@ export function initOnboardingAndQueueUI() {
     const closeBtn = document.getElementById("onboardingCloseBtn");
     const confirmBtn = document.getElementById("onboardingConfirmBtn");
     const skipBtn = document.getElementById("onboardingSkipBtn");
+    const presetMixBtn = document.getElementById("onboardingPresetMixBtn");
+    const selectAllBtn = document.getElementById("onboardingSelectAllBtn");
+    const clearBtn = document.getElementById("onboardingClearBtn");
 
     if (closeBtn && !closeBtn.dataset.wired) {
         closeBtn.dataset.wired = "true";
@@ -155,19 +190,50 @@ export function initOnboardingAndQueueUI() {
         });
     }
 
+    if (presetMixBtn && !presetMixBtn.dataset.wired) {
+        presetMixBtn.dataset.wired = "true";
+        presetMixBtn.addEventListener("click", () => {
+            selectedCategories = new Set(["Anime", "Minimal", "Space", "Nature"]);
+            renderOnboardingGrid();
+        });
+    }
+    if (selectAllBtn && !selectAllBtn.dataset.wired) {
+        selectAllBtn.dataset.wired = "true";
+        selectAllBtn.addEventListener("click", () => {
+            selectedCategories = new Set(CURATED_CATEGORIES.map((c) => c.name));
+            renderOnboardingGrid();
+        });
+    }
+    if (clearBtn && !clearBtn.dataset.wired) {
+        clearBtn.dataset.wired = "true";
+        clearBtn.addEventListener("click", () => {
+            selectedCategories.clear();
+            renderOnboardingGrid();
+        });
+    }
+
+    document.querySelectorAll(".onboarding-size-pill").forEach((pill) => {
+        if (pill.dataset.wired) return;
+        pill.dataset.wired = "true";
+        pill.addEventListener("click", () => {
+            selectedPackSize = Number(pill.dataset.packSize) || 60;
+            renderOnboardingGrid();
+        });
+    });
+
     if (confirmBtn && !confirmBtn.dataset.wired) {
         confirmBtn.dataset.wired = "true";
         confirmBtn.addEventListener("click", async () => {
             confirmBtn.disabled = true;
-            confirmBtn.textContent = "Preparing curated starter pack...";
+            confirmBtn.textContent = "Starting starter queue...";
             try {
                 const chosen = Array.from(selectedCategories);
-                const res = await window.api.completeOnboarding(chosen, false);
+                const res = await window.api.completeOnboarding(chosen, false, selectedPackSize);
                 store.state.settings = await window.api.getSettings();
                 modal?.classList.add("hidden");
                 showToast(
                     res?.enqueuedCount > 0
-                        ? `Downloading ${res.enqueuedCount} curated starter wallpapers in background.`
+                        ? `Queued ${res.enqueuedCount} curated starter wallpapers in background.`
                         : "Preferences saved! Library is ready to browse.",
                     "success"
                 );
@@ -176,7 +242,7 @@ export function initOnboardingAndQueueUI() {
                 showToast("Failed saving preferences: " + err.message, "error");
             } finally {
                 confirmBtn.disabled = false;
-                confirmBtn.textContent = "Personalize & Download Starter Pack";
+                void refreshStarterPreviewLabel();
             }
         });
     }
@@ -191,17 +257,17 @@ export function initOnboardingAndQueueUI() {
             }
             skipBtn.disabled = true;
             try {
-                const res = await window.api.completeOnboarding([], true);
+                const res = await window.api.completeOnboarding([], true, null);
                 store.state.settings = await window.api.getSettings();
                 modal?.classList.add("hidden");
                 showToast(
                     res?.enqueuedCount > 0
                         ? `Downloading ${res.enqueuedCount} universal starter wallpapers.`
-                        : "Skipped onboarding. You can browse all cloud thumbnails anytime.",
+                        : "Skipped personalization. You can browse all cloud thumbnails anytime.",
                     "info"
                 );
                 await store.loadWallpapers();
-            } catch (err) {
+            } catch {
                 modal?.classList.add("hidden");
             } finally {
                 skipBtn.disabled = false;
@@ -214,10 +280,62 @@ export function initOnboardingAndQueueUI() {
     const resumeBtn = document.getElementById("dqResumeBtn");
     const cancelBtn = document.getElementById("dqCancelBtn");
     const retryBtn = document.getElementById("dqRetryBtn");
+    const clearFailedBtn = document.getElementById("dqClearFailedBtn");
+    const toggleFailedBtn = document.getElementById("dqToggleFailedBtn");
+    const failedDetailsEl = document.getElementById("dqFailedDetails");
+    const downloadRemainingBtn = document.getElementById("dqDownloadRemainingBtn");
+    const editPicksBtn = document.getElementById("dqEditPicksBtn");
+    const applyFirstBtn = document.getElementById("dqApplyFirstBtn");
+    const dismissBtn = document.getElementById("dqDismissBtn");
+    const bar = document.getElementById("downloadQueueBar");
 
     if (pauseBtn) pauseBtn.addEventListener("click", () => window.api.pauseDownloads());
     if (resumeBtn) resumeBtn.addEventListener("click", () => window.api.resumeDownloads());
     if (cancelBtn) cancelBtn.addEventListener("click", () => window.api.cancelDownloads());
+    if (editPicksBtn) editPicksBtn.addEventListener("click", () => openOnboardingModal(true));
+    if (dismissBtn) dismissBtn.addEventListener("click", () => {
+        bar?.classList.add("hidden");
+        failedDetailsEl?.classList.add("hidden");
+    });
+    if (toggleFailedBtn && failedDetailsEl) {
+        toggleFailedBtn.addEventListener("click", () => {
+            failedDetailsEl.classList.toggle("hidden");
+        });
+    }
+    if (clearFailedBtn && window.api.clearFailedDownloads) {
+        clearFailedBtn.addEventListener("click", async () => {
+            await window.api.clearFailedDownloads();
+            failedDetailsEl?.classList.add("hidden");
+            showToast("Cleared failed download entries.", "info");
+        });
+    }
+    if (downloadRemainingBtn && window.api.enqueueRemainingWallpapers) {
+        downloadRemainingBtn.addEventListener("click", async () => {
+            downloadRemainingBtn.disabled = true;
+            try {
+                const res = await window.api.enqueueRemainingWallpapers(false);
+                if (res?.enqueuedCount > 0) {
+                    showToast(`Queued ${res.enqueuedCount} remaining wallpaper(s) for offline download!`, "success");
+                } else {
+                    showToast("All available wallpapers are already offline!", "info");
+                }
+            } catch (err) {
+                showToast("Could not queue remaining wallpapers: " + err.message, "error");
+            } finally {
+                downloadRemainingBtn.disabled = false;
+            }
+        });
+    }
+    if (applyFirstBtn) {
+        applyFirstBtn.addEventListener("click", async () => {
+            try {
+                await window.api.nextWallpaper();
+                showToast("Starter wallpaper applied!", "success");
+            } catch (err) {
+                showToast("Could not apply wallpaper yet: " + err.message, "error");
+            }
+        });
+    }
     if (retryBtn) {
         retryBtn.addEventListener("click", async () => {
             const count = await window.api.retryFailedDownloads();
@@ -233,10 +351,10 @@ export function initOnboardingAndQueueUI() {
             renderDownloadQueueBar(status);
             const completedNow = Number(status?.completed || 0);
             const isFinished = (status?.remaining === 0 && completedNow > lastReloadCompleted);
-            if (isFinished || completedNow >= lastReloadCompleted + 5) {
+            if (isFinished || completedNow >= lastReloadCompleted + 4) {
                 lastReloadCompleted = completedNow;
                 if (reloadTimer) clearTimeout(reloadTimer);
-                reloadTimer = setTimeout(() => store.loadWallpapers().catch(() => {}), isFinished ? 150 : 900);
+                reloadTimer = setTimeout(() => store.loadWallpapers().catch(() => {}), isFinished ? 120 : 800);
             }
         });
     }
@@ -251,30 +369,131 @@ export function initOnboardingAndQueueUI() {
     }
 }
 
+function getCloudRemainingCount() {
+    return (store.state.currentImages || []).filter(
+        (i) => i.downloadState === "cloud_only" || i.downloadState === "download_failed"
+    ).length;
+}
+
 export function renderDownloadQueueBar(status) {
     const bar = document.getElementById("downloadQueueBar");
     const summaryEl = document.getElementById("dqSummaryText");
+    const activeEl = document.getElementById("dqActiveFileText");
+    const percentBadge = document.getElementById("dqPercentBadge");
     const fillEl = document.getElementById("dqProgressFill");
     const pauseBtn = document.getElementById("dqPauseBtn");
     const resumeBtn = document.getElementById("dqResumeBtn");
     const retryBtn = document.getElementById("dqRetryBtn");
+    const clearFailedBtn = document.getElementById("dqClearFailedBtn");
+    const toggleFailedBtn = document.getElementById("dqToggleFailedBtn");
+    const failedDetailsEl = document.getElementById("dqFailedDetails");
+    const downloadRemainingBtn = document.getElementById("dqDownloadRemainingBtn");
+    const cancelBtn = document.getElementById("dqCancelBtn");
+    const editPicksBtn = document.getElementById("dqEditPicksBtn");
+    const applyFirstBtn = document.getElementById("dqApplyFirstBtn");
+    const dismissBtn = document.getElementById("dqDismissBtn");
     if (!bar || !status) return;
 
+    const remainingCloudCount = getCloudRemainingCount();
     const hasActivity = status.remaining > 0 || status.failed > 0;
-    if (!hasActivity) {
+    if (hasActivity) {
+        hadActiveQueueSession = true;
+        if (completionHideTimer) {
+            clearTimeout(completionHideTimer);
+            completionHideTimer = null;
+        }
+    }
+
+    const justFinishedCleanly =
+        !hasActivity && hadActiveQueueSession && status.completed > 0 && status.total > 0;
+
+    if (!hasActivity && !justFinishedCleanly) {
         bar.classList.add("hidden");
+        if (failedDetailsEl) failedDetailsEl.classList.add("hidden");
         return;
     }
 
     bar.classList.remove("hidden");
+
+    // Populate failed item diagnostics dropdown safely
+    const failedItems = Array.isArray(status.failedItems) ? status.failedItems : [];
+    if (failedDetailsEl) {
+        if (failedItems.length > 0) {
+            failedDetailsEl.innerHTML = failedItems.slice(0, 30).map((it) => {
+                const name = String(it.filename || it.hash || "file").replace(/[<>]/g, "");
+                const err = String(it.error || "Unknown error").replace(/[<>]/g, "");
+                return `<div class="dq-failed-row"><span class="dq-failed-name">${name}</span><span class="dq-failed-err">${err}</span></div>`;
+            }).join("") + (failedItems.length > 30 ? `<div class="dq-failed-more">...and ${failedItems.length - 30} more failed item(s)</div>` : "");
+        } else {
+            failedDetailsEl.innerHTML = "";
+            failedDetailsEl.classList.add("hidden");
+        }
+    }
+
+    if (justFinishedCleanly) {
+        hadActiveQueueSession = false;
+        if (summaryEl) summaryEl.textContent = `Download complete · ${status.completed} wallpaper(s) ready offline`;
+        if (activeEl) {
+            activeEl.textContent = remainingCloudCount > 0
+                ? `${remainingCloudCount} cloud-only wallpaper(s) still available. Download all anytime.`
+                : "All queued downloads verified via SHA-256.";
+        }
+        if (percentBadge) percentBadge.textContent = "100%";
+        if (fillEl) fillEl.style.width = "100%";
+        if (pauseBtn) pauseBtn.style.display = "none";
+        if (resumeBtn) resumeBtn.style.display = "none";
+        if (retryBtn) retryBtn.style.display = "none";
+        if (clearFailedBtn) clearFailedBtn.style.display = "none";
+        if (toggleFailedBtn) toggleFailedBtn.style.display = "none";
+        if (cancelBtn) cancelBtn.style.display = "none";
+        if (editPicksBtn) editPicksBtn.style.display = "none";
+        if (applyFirstBtn) applyFirstBtn.style.display = "";
+        if (downloadRemainingBtn) {
+            downloadRemainingBtn.style.display = remainingCloudCount > 0 ? "" : "none";
+            downloadRemainingBtn.textContent = `Download Remaining (${remainingCloudCount})`;
+        }
+        if (dismissBtn) dismissBtn.style.display = "";
+
+        completionHideTimer = setTimeout(() => {
+            if (!hadActiveQueueSession && remainingCloudCount === 0) {
+                bar.classList.add("hidden");
+            }
+        }, 12000);
+        return;
+    }
+
+    const pct = Number(status.percent || 0);
     if (summaryEl) {
-        const stateLabel = status.isPaused ? "Paused" : "Downloading";
-        summaryEl.textContent = `${stateLabel}: ${status.completed} completed · ${status.remaining} remaining${status.failed > 0 ? ` · ${status.failed} failed` : ""}`;
+        const stateLabel = status.isPaused ? "Paused" : (status.remaining > 0 ? "Downloading" : "Completed with errors");
+        summaryEl.textContent = `${stateLabel}: ${status.completed} / ${status.total} completed · ${status.remaining} remaining${status.failed > 0 ? ` · ${status.failed} failed` : ""}`;
     }
-    if (fillEl) {
-        fillEl.style.width = `${status.percent || 0}%`;
+    if (activeEl) {
+        const downloadingNow = (status.activeItems || []).find((i) => i.state === "downloading");
+        activeEl.textContent = downloadingNow
+            ? `Fetching ${downloadingNow.filename}${downloadingNow.progress ? ` (${downloadingNow.progress}%)` : ""}${downloadingNow.attempts > 1 ? ` · attempt ${downloadingNow.attempts}` : ""}...`
+            : status.isPaused
+                ? "Queue paused — click Resume to continue"
+                : status.failed > 0
+                    ? `${status.failed} item(s) failed. Click Errors to inspect or Retry Failed.`
+                    : "Preparing next queued item...";
     }
+    if (percentBadge) percentBadge.textContent = `${pct}%`;
+    if (fillEl) fillEl.style.width = `${pct}%`;
+
     if (pauseBtn) pauseBtn.style.display = !status.isPaused && status.remaining > 0 ? "" : "none";
     if (resumeBtn) resumeBtn.style.display = status.isPaused && status.remaining > 0 ? "" : "none";
     if (retryBtn) retryBtn.style.display = status.failed > 0 ? "" : "none";
+    if (clearFailedBtn) clearFailedBtn.style.display = status.failed > 0 && status.remaining === 0 ? "" : "none";
+    if (toggleFailedBtn) {
+        toggleFailedBtn.style.display = status.failed > 0 ? "" : "none";
+        toggleFailedBtn.textContent = `Errors (${status.failed})`;
+    }
+    if (downloadRemainingBtn) {
+        downloadRemainingBtn.style.display = remainingCloudCount > status.remaining && status.remaining === 0 ? "" : "none";
+        downloadRemainingBtn.textContent = `Download Remaining (${remainingCloudCount})`;
+    }
+    if (cancelBtn) cancelBtn.style.display = status.remaining > 0 ? "" : "none";
+    if (editPicksBtn) editPicksBtn.style.display = status.remaining > 0 ? "" : "none";
+    if (applyFirstBtn) applyFirstBtn.style.display = "none";
+    if (dismissBtn) dismissBtn.style.display = status.remaining === 0 ? "" : "none";
 }
