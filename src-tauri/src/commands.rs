@@ -594,61 +594,106 @@ pub fn clear_enhance_cache() -> Result<Value, String> {
     Ok(serde_json::json!({ "success": true, "removedCount": removed }))
 }
 
-/// One-time repair helper for users upgrading from v5.2.x whose files on disk were rotated portrait->landscape or vice-versa.
-#[tauri::command]
-pub async fn repair_library_orientations(app: AppHandle) -> Result<Value, String> {
+/// Shared EXIF-aware orientation repair routine (non-destructive on original wallpapers and legacy thumbs).
+/// - Clears stale `rendered_monitors/` cache so old sideways enhanced/rotated renders cannot be reused.
+/// - Rebuilds `thumb_v2_<stem>.webp` in parallel whenever missing, corrupt, or orientation-mismatched vs EXIF.
+/// - Queues cloud re-download (atomic replace) ONLY if an original file's SHA-256 mismatches its hash filename.
+pub async fn run_orientation_repair(app: Option<&AppHandle>) -> Result<Value, String> {
+    use rayon::prelude::*;
+
+    let cleared_renders = image_proc::clear_rendered_cache();
     let wp_dir = config::wallpapers_dir();
     let thumb_dir = config::thumbnails_dir();
     let meta = load_local_metadata();
-    let mut to_redownload: Vec<String> = Vec::new();
 
-    let mut checked = 0usize;
-    if let Ok(entries) = fs::read_dir(&wp_dir) {
-        for ent in entries.flatten() {
-            let p = ent.path();
-            if !p.is_file() {
-                continue;
-            }
-            checked += 1;
-            let stem = match p.file_stem().and_then(|s| s.to_str()) {
-                Some(s) => s.to_string(),
-                None => continue,
-            };
-            if let Some(m) = meta.wallpaper_metadata.get(&stem) {
-                // Check SHA-256 mismatch caused by v5.2.x destructive rotation overwrites
-                if stem.len() == 64 && stem.chars().all(|c| c.is_ascii_hexdigit()) {
-                    if let Ok(actual) = image_proc::compute_file_sha256(&p) {
-                        if !actual.eq_ignore_ascii_case(&stem) && m.url.is_some() {
-                            let _ = fs::remove_file(&p);
-                            let webp_thumb = thumb_dir.join(format!("thumb_{}.webp", stem));
-                            let _ = fs::remove_file(webp_thumb);
-                            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                                let legacy_thumb = thumb_dir.join(format!("thumb_{}", name));
-                                let _ = fs::remove_file(legacy_thumb);
-                            }
-                            to_redownload.push(stem);
-                        }
+    let files: Vec<std::path::PathBuf> = match fs::read_dir(&wp_dir) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+
+    let checked = files.len();
+
+    // Check SHA-256 mismatches (only queues re-download; never deletes originals!)
+    let mut to_redownload: Vec<String> = Vec::new();
+    let mut to_rebuild_thumbs: Vec<std::path::PathBuf> = Vec::new();
+
+    for p in &files {
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if name.starts_with('.') {
+            continue;
+        }
+        let stem = match p.file_stem().and_then(|s| s.to_str()) {
+            Some(s) => s.to_string(),
+            None => continue,
+        };
+        let lower = name.to_ascii_lowercase();
+        let is_img = lower.ends_with(".jpg")
+            || lower.ends_with(".jpeg")
+            || lower.ends_with(".png")
+            || lower.ends_with(".webp");
+        if !is_img {
+            continue;
+        }
+
+        if let Some(m) = meta.wallpaper_metadata.get(&stem) {
+            if stem.len() == 64 && stem.chars().all(|c| c.is_ascii_hexdigit()) {
+                if let Ok(actual) = image_proc::compute_file_sha256(p) {
+                    if !actual.eq_ignore_ascii_case(&stem) && m.url.is_some() {
+                        to_redownload.push(stem.clone());
                     }
                 }
             }
         }
+
+        let thumb_v2 = thumb_dir.join(format!("thumb_v2_{}.webp", stem));
+        if image_proc::is_thumbnail_orientation_mismatched(p, &thumb_v2) {
+            to_rebuild_thumbs.push(p.clone());
+        }
     }
 
-    let count = to_redownload.len();
-    if count > 0 {
+    let rebuilt_thumbs = if !to_rebuild_thumbs.is_empty() {
+        tokio::task::spawn_blocking(move || {
+            to_rebuild_thumbs
+                .par_iter()
+                .filter(|p| image_proc::ensure_webp_thumbnail_force(p).is_some())
+                .count()
+        })
+        .await
+        .unwrap_or(0)
+    } else {
+        0
+    };
+
+    let redownloaded = to_redownload.len();
+    if redownloaded > 0 {
         GLOBAL_DOWNLOAD_MANAGER
             .enqueue_hashes(to_redownload, "repair_orientations")
             .await?;
-    } else {
-        let _ = app.emit("sync-complete", ());
+    } else if let Some(h) = app {
+        let _ = h.emit("sync-complete", ());
     }
 
+    let repaired = rebuilt_thumbs + redownloaded;
     Ok(serde_json::json!({
         "success": true,
-        "repaired": count,
-        "skipped": checked.saturating_sub(count),
-        "requeuedCount": count
+        "checked": checked,
+        "repaired": repaired,
+        "rebuiltThumbs": rebuilt_thumbs,
+        "redownloaded": redownloaded,
+        "clearedRenders": cleared_renders,
+        "skipped": checked.saturating_sub(rebuilt_thumbs.min(checked)),
+        "requeuedCount": redownloaded
     }))
+}
+
+/// Repairs sideways gallery thumbnails & cached monitor renders using EXIF orientation (non-destructive).
+#[tauri::command]
+pub async fn repair_library_orientations(app: AppHandle) -> Result<Value, String> {
+    run_orientation_repair(Some(&app)).await
 }
 
 #[tauri::command]

@@ -172,6 +172,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub per_monitor_orientation_adapt: bool,
     #[serde(default)]
+    pub orientation_exif_v2_repaired: bool,
+    #[serde(default)]
     pub ignored_update_version: String,
     #[serde(default)]
     pub live_active: bool,
@@ -235,6 +237,7 @@ impl Default for AppSettings {
             preferred_categories: Vec::new(),
             auto_download_new_wallpapers: false,
             per_monitor_orientation_adapt: false,
+            orientation_exif_v2_repaired: false,
             ignored_update_version: String::new(),
             live_active: false,
             live_wallpaper_path: String::new(),

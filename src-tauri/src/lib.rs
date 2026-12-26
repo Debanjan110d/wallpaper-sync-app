@@ -90,6 +90,25 @@ pub fn run() {
                 slideshow::restart_slideshow_scheduler(h_init.clone());
 
                 let s = load_settings();
+
+                // One-time non-destructive EXIF orientation thumbnail & render cache self-heal on v6.1.2+
+                if !s.orientation_exif_v2_repaired {
+                    let h_heal = h_init.clone();
+                    tauri::async_runtime::spawn(async move {
+                        match commands::run_orientation_repair(Some(&h_heal)).await {
+                            Ok(report) => {
+                                println!("[tauri] EXIF orientation self-heal complete: {}", report);
+                                let mut cur = load_settings();
+                                cur.orientation_exif_v2_repaired = true;
+                                let _ = settings::save_settings(&cur);
+                            }
+                            Err(err) => {
+                                eprintln!("[tauri] EXIF orientation self-heal skipped: {}", err);
+                            }
+                        }
+                    });
+                }
+
                 let api_url = config::resolve_api_url(&s.api_url);
                 let token = config::resolve_sync_token(&s.sync_token);
 

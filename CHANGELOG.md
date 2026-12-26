@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.1.2 (v6.1.2) — 2026-12-26
+
+### EXIF Orientation Fix, Non-Destructive Repair Overhaul & Starter Pack Auto-Hide
+- **Fixed Sideways Gallery Thumbnails & Rotated/Enhanced Renders (`src-tauri/src/image_proc.rs`):**
+  - Added `read_exif_orientation`, `read_oriented_dimensions`, and `open_oriented_image` using `image::ImageDecoder::orientation()` + `DynamicImage::apply_orientation()` so Rust respects EXIF Orientation tags (`6`, `8`, etc.) **before** resizing, thumbnailing, enhancing, or applying explicit monitor rotation.
+  - Switched generated thumbnails to `thumb_v2_<stem>.webp` (and render cache to `v2_` prefix) so WebView2 immediately replaces cached sideways `v6.1.1` thumbnails without altering or deleting any database images, original wallpapers, or legacy thumbnails.
+  - Updated `get_existing_thumbnail` preference order to `thumb_v2_<stem>.webp` -> legacy `thumb_<filename>` -> `thumb_<stem>.webp`.
+  - Updated `ensure_windows_compatible_wallpaper` (WebP→JPEG) and `render_enhanced_monitor_image` to decode via `open_oriented_image`.
+- **Working Orientation Repair Button & Automatic Upgrade Self-Heal (`src-tauri/src/commands.rs`, `src-tauri/src/settings.rs`, `src-tauri/src/lib.rs`, `ui/modules/modal.js`):**
+  - Overhauled `repair_library_orientations` (`run_orientation_repair`) to detect orientation mismatches between EXIF-oriented originals and cached thumbnails (not just SHA-256 mismatches), rebuild upright `thumb_v2_<stem>.webp` thumbnails in parallel via `rayon`, clear stale `rendered_monitors/` cache entries, and safely queue re-downloads only if an original's SHA-256 differs from its hash filename (without deleting originals).
+  - Added a one-time non-destructive startup self-heal (`orientation_exif_v2_repaired`) so users upgrading from `v6.1.1` get upright thumbnails automatically on first launch.
+  - Updated the Settings Repair toast to report exact counts (`rebuiltThumbs`, `clearedRenders`, `redownloaded`).
+- **Hide Starter Pack Everywhere Once Fully Downloaded (`ui/modules/gallery.js`, `ui/app.js`):**
+  - When all catalog wallpapers are downloaded offline (`total > 0 && remaining === 0 && downloading === 0`), automatically hide `#offlineLibraryBanner`, `#bannerOpenStarterBtn`, `#rightStarterPackBtn`, `#settingOpenStarterPackBtn`, and `#settingEditInterestsBtn`, and skip the first-launch starter prompt.
+- **Note:** Experimental Live Wallpaper v2 work (Phase 2A/2B) is kept isolated on a separate branch (`feature/live-wallpaper-v2`) and is not included in `v6.1.2`.
+- **Verification:** 27 Rust unit tests (including real EXIF Orientation `8` and `6` thumbnail & render tests) and 12 Node UI/IPC/API/security tests.
+
 ## 6.1.1 (v6.1.1) — 2026-12-26
 
 ### Dynamic Version Labels, DB-Backed 20–40 Starter Packs, High-Visibility Download Controls & Clear Sync UX

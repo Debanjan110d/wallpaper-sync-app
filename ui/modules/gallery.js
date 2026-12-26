@@ -110,6 +110,8 @@ export function updateDownloadRemainingButton() {
     const remaining = images.filter(
         (i) => i.downloadState === "cloud_only" || i.downloadState === "download_failed"
     ).length;
+    const downloading = images.filter((i) => i.downloadState === "downloading").length;
+    const allDownloaded = total > 0 && remaining === 0 && downloading === 0;
     const pct = total > 0 ? Math.round((offline / total) * 100) : 100;
 
     // 1. Catalog Filter Bar button
@@ -148,12 +150,15 @@ export function updateDownloadRemainingButton() {
             if (olbFill) olbFill.style.width = `${pct}%`;
             if (olbDlBtn) olbDlBtn.textContent = `Download All Remaining (${remaining})`;
             if (olbStarterBtn) olbStarterBtn.style.display = "";
+        } else if (olbStarterBtn) {
+            olbStarterBtn.style.display = "none";
         }
     }
 
     // 3. Right Control Panel status & CTA
     const rightStatus = document.getElementById("rightSyncStatusText");
     const rightDlBtn = document.getElementById("rightDownloadAllRemainingBtn");
+    const rightStarterBtn = document.getElementById("rightStarterPackBtn");
     if (rightStatus && total > 0) {
         rightStatus.textContent = remaining > 0
             ? `${offline} / ${total} offline`
@@ -170,10 +175,15 @@ export function updateDownloadRemainingButton() {
             rightDlBtn.style.display = "none";
         }
     }
+    if (rightStarterBtn) {
+        rightStarterBtn.style.display = allDownloaded ? "none" : "";
+    }
 
-    // 4. Settings Modal offline downloads card
+    // 4. Settings Modal offline downloads card & starter pack entry points
     const setOfflineLbl = document.getElementById("settingOfflineCountLabel");
     const setDlBtn = document.getElementById("settingDownloadRemainingBtn");
+    const setStarterBtn = document.getElementById("settingOpenStarterPackBtn");
+    const setEditInterestsBtn = document.getElementById("settingEditInterestsBtn");
     if (setOfflineLbl && total > 0) {
         setOfflineLbl.textContent = remaining > 0
             ? `${offline} offline · ${remaining} in cloud`
@@ -187,6 +197,12 @@ export function updateDownloadRemainingButton() {
             : "All Wallpapers Downloaded";
         if (sp) sp.textContent = label;
         else setDlBtn.textContent = label;
+    }
+    if (setStarterBtn) {
+        setStarterBtn.style.display = allDownloaded ? "none" : "";
+    }
+    if (setEditInterestsBtn) {
+        setEditInterestsBtn.style.display = allDownloaded ? "none" : "";
     }
 }
 

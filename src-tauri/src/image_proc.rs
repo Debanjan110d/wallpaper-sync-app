@@ -1,7 +1,7 @@
 use crate::config;
 use fast_image_resize::images::Image;
 use fast_image_resize::{IntoImageView, PixelType, ResizeAlg, ResizeOptions, Resizer};
-use image::ImageFormat;
+use image::{metadata::Orientation, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -276,37 +276,125 @@ pub fn extract_dominant_color(file_path: &str) -> Option<DominantColor> {
     Some(result)
 }
 
+/// Reads the EXIF orientation tag via header-only inspection (no full pixel decode).
+pub fn read_exif_orientation(path: &Path) -> Orientation {
+    let reader = match ImageReader::open(path).and_then(|r| r.with_guessed_format()) {
+        Ok(r) => r,
+        Err(_) => return Orientation::NoTransforms,
+    };
+    match reader.into_decoder() {
+        Ok(mut decoder) => decoder.orientation().unwrap_or(Orientation::NoTransforms),
+        Err(_) => Orientation::NoTransforms,
+    }
+}
+
+/// Returns true when the EXIF orientation swaps width and height (90°/270° transforms).
+pub fn orientation_swaps_dims(o: Orientation) -> bool {
+    matches!(
+        o,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    )
+}
+
+/// Decodes an image and physically applies its EXIF orientation tag so downstream
+/// resizing, thumbnailing, enhancement, and explicit monitor rotation operate on
+/// upright pixels even when output formats strip EXIF metadata.
+pub fn open_oriented_image(path: &Path) -> Result<DynamicImage, String> {
+    let mut decoder = ImageReader::open(path)
+        .map_err(|e| format!("Failed opening image: {}", e))?
+        .with_guessed_format()
+        .map_err(|e| format!("Failed detecting image format: {}", e))?
+        .into_decoder()
+        .map_err(|e| format!("Failed creating image decoder: {}", e))?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut img = DynamicImage::from_decoder(decoder)
+        .map_err(|e| format!("Failed decoding image: {}", e))?;
+    if orientation != Orientation::NoTransforms {
+        img.apply_orientation(orientation);
+    }
+    Ok(img)
+}
+
+/// Reads display-oriented (EXIF-adjusted) image dimensions without full pixel decode.
+pub fn read_oriented_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let mut decoder = reader.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    if orientation_swaps_dims(orientation) {
+        Some((h, w))
+    } else {
+        Some((w, h))
+    }
+}
+
+/// Returns true if the thumbnail is missing, tiny, unreadable, or has swapped
+/// portrait/landscape orientation compared to the EXIF-oriented source image.
+pub fn is_thumbnail_orientation_mismatched(source_path: &Path, thumb_path: &Path) -> bool {
+    if !thumb_path.exists() {
+        return true;
+    }
+    if fs::metadata(thumb_path).map(|m| m.len() < 64).unwrap_or(true) {
+        return true;
+    }
+    let (src_w, src_h) = match read_oriented_dimensions(source_path) {
+        Some(d) if d.0 > 0 && d.1 > 0 => d,
+        _ => return false,
+    };
+    let (th_w, th_h) = match image::image_dimensions(thumb_path) {
+        Ok(d) if d.0 > 0 && d.1 > 0 => d,
+        _ => return true,
+    };
+    let src_is_portrait = src_h > src_w;
+    let th_is_portrait = th_h > th_w;
+    src_is_portrait != th_is_portrait
+}
+
 pub fn get_existing_thumbnail(source_path: &Path) -> Option<PathBuf> {
     let thumb_dir = config::thumbnails_dir();
     let stem = source_path.file_stem()?.to_string_lossy();
-    let webp = thumb_dir.join(format!("thumb_{}.webp", stem));
-    if webp.exists() {
-        return Some(webp);
+    // 1. Prefer EXIF-corrected v2 WebP thumbnail (also bypasses stale WebView2 cache)
+    let webp_v2 = thumb_dir.join(format!("thumb_v2_{}.webp", stem));
+    if webp_v2.exists() {
+        return Some(webp_v2);
     }
+    // 2. Prefer upright legacy Electron thumbnail over pre-v6.1.2 sideways WebP cache
     if let Some(name) = source_path.file_name() {
         let legacy = thumb_dir.join(format!("thumb_{}", name.to_string_lossy()));
         if legacy.exists() {
             return Some(legacy);
         }
     }
+    // 3. Fallback to v1 WebP only when no v2 or legacy thumbnail exists
+    let webp_v1 = thumb_dir.join(format!("thumb_{}.webp", stem));
+    if webp_v1.exists() {
+        return Some(webp_v1);
+    }
     None
 }
 
 pub fn ensure_webp_thumbnail(source_path: &Path) -> Option<PathBuf> {
-    if let Some(existing) = get_existing_thumbnail(source_path) {
-        if existing.extension().and_then(|e| e.to_str()) == Some("webp") {
-            return Some(existing);
+    ensure_webp_thumbnail_inner(source_path, false)
+}
+
+pub fn ensure_webp_thumbnail_force(source_path: &Path) -> Option<PathBuf> {
+    ensure_webp_thumbnail_inner(source_path, true)
+}
+
+fn ensure_webp_thumbnail_inner(source_path: &Path, force: bool) -> Option<PathBuf> {
+    let thumb_dir = config::thumbnails_dir();
+    let stem = source_path.file_stem()?.to_string_lossy();
+    let out_path = thumb_dir.join(format!("thumb_v2_{}.webp", stem));
+    if !force && out_path.exists() {
+        if fs::metadata(&out_path).map(|m| m.len() >= 64).unwrap_or(false) {
+            return Some(out_path);
         }
     }
 
-    let thumb_dir = config::thumbnails_dir();
-    let stem = source_path.file_stem()?.to_string_lossy();
-    let out_path = thumb_dir.join(format!("thumb_{}.webp", stem));
-    if out_path.exists() {
-        return Some(out_path);
-    }
-
-    let img = image::open(source_path).ok()?;
+    let img = open_oriented_image(source_path).ok()?;
     let w = img.width();
     let h = img.height();
     if w == 0 || h == 0 {
@@ -315,10 +403,15 @@ pub fn ensure_webp_thumbnail(source_path: &Path) -> Option<PathBuf> {
 
     if w <= 420 {
         // Save lightweight WebP directly
-        let tmp = thumb_dir.join(format!(".thumb_{}.webp.tmp", stem));
+        let tmp = thumb_dir.join(format!(".thumb_v2_{}.webp.tmp", stem));
         if img.save_with_format(&tmp, ImageFormat::WebP).is_ok() {
-            let _ = fs::rename(&tmp, &out_path);
-            return Some(out_path);
+            if out_path.exists() {
+                let _ = fs::remove_file(&out_path);
+            }
+            if fs::rename(&tmp, &out_path).is_ok() {
+                return Some(out_path);
+            }
+            let _ = fs::remove_file(&tmp);
         }
         return None;
     }
@@ -347,12 +440,17 @@ pub fn ensure_webp_thumbnail(source_path: &Path) -> Option<PathBuf> {
         _ => img.resize(target_w, target_h, image::imageops::FilterType::Triangle),
     };
 
-    let tmp = thumb_dir.join(format!(".thumb_{}.webp.tmp", stem));
+    let tmp = thumb_dir.join(format!(".thumb_v2_{}.webp.tmp", stem));
     if let Ok(file) = File::create(&tmp) {
         let mut writer = BufWriter::new(file);
         if rgba.write_to(&mut writer, ImageFormat::WebP).is_ok() {
-            let _ = fs::rename(&tmp, &out_path);
-            return Some(out_path);
+            drop(writer);
+            if out_path.exists() {
+                let _ = fs::remove_file(&out_path);
+            }
+            if fs::rename(&tmp, &out_path).is_ok() {
+                return Some(out_path);
+            }
         }
         let _ = fs::remove_file(&tmp);
     }
@@ -409,7 +507,7 @@ pub fn render_enhanced_monitor_image(
     };
 
     let rendered_dir = config::rendered_monitors_dir();
-    let out_path = rendered_dir.join(format!("{}_{}_r{}{}.jpg", mon_short, stem, norm_deg, e_key));
+    let out_path = rendered_dir.join(format!("v2_{}_{}_r{}{}.jpg", mon_short, stem, norm_deg, e_key));
 
     // Reuse cached render if valid
     if out_path.exists() {
@@ -420,7 +518,9 @@ pub fn render_enhanced_monitor_image(
         }
     }
 
-    let mut img = image::open(source_path).map_err(|e| format!("Failed opening image: {}", e))?;
+    // Apply EXIF orientation BEFORE any explicit monitor rotation or enhancement
+    // so output pixels are upright even though JPEG re-encoding drops EXIF tags.
+    let mut img = open_oriented_image(source_path)?;
 
     // 1. Rotation (non-destructive)
     img = match norm_deg {
@@ -674,7 +774,7 @@ pub fn ensure_windows_compatible_wallpaper(source_path: &Path) -> Result<PathBuf
         .unwrap_or("wallpaper");
 
     let rendered_dir = config::rendered_monitors_dir();
-    let out_path = rendered_dir.join(format!("wincompat_{}.jpg", stem));
+    let out_path = rendered_dir.join(format!("wincompat_v2_{}.jpg", stem));
     if out_path.exists() {
         if let Ok(m) = fs::metadata(&out_path) {
             if m.len() >= 512 {
@@ -683,8 +783,8 @@ pub fn ensure_windows_compatible_wallpaper(source_path: &Path) -> Result<PathBuf
         }
     }
 
-    let img = image::open(source_path).map_err(|e| format!("Failed decoding WebP wallpaper: {}", e))?;
-    let tmp_path = rendered_dir.join(format!(".wincompat_{}.tmp", stem));
+    let img = open_oriented_image(source_path).map_err(|e| format!("Failed decoding WebP wallpaper: {}", e))?;
+    let tmp_path = rendered_dir.join(format!(".wincompat_v2_{}.tmp", stem));
     img.to_rgb8()
         .save_with_format(&tmp_path, ImageFormat::Jpeg)
         .map_err(|e| {
@@ -889,5 +989,97 @@ mod tests {
         assert!(dom.hex.starts_with('#') && dom.hex.len() == 7);
         assert!(dom.r > dom.g && dom.r > dom.b);
         let _ = fs::remove_file(&tmp);
+    }
+
+    /// Injects a minimal APP1 EXIF Orientation tag right after JPEG SOI (0xFF 0xD8).
+    fn inject_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
+        assert!(jpeg.len() >= 2 && jpeg[0] == 0xFF && jpeg[1] == 0xD8);
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(b"II"); // little-endian
+        tiff.extend_from_slice(&42u16.to_le_bytes());
+        tiff.extend_from_slice(&8u32.to_le_bytes()); // IFD0 offset
+        tiff.extend_from_slice(&1u16.to_le_bytes()); // 1 IFD entry
+        tiff.extend_from_slice(&0x0112u16.to_le_bytes()); // Orientation tag
+        tiff.extend_from_slice(&3u16.to_le_bytes()); // SHORT
+        tiff.extend_from_slice(&1u32.to_le_bytes()); // count = 1
+        tiff.extend_from_slice(&orientation.to_le_bytes());
+        tiff.extend_from_slice(&0u16.to_le_bytes()); // padding
+        tiff.extend_from_slice(&0u32.to_le_bytes()); // next IFD = 0
+
+        let mut payload = b"Exif\0\0".to_vec();
+        payload.extend_from_slice(&tiff);
+        let seg_len = (payload.len() + 2) as u16;
+
+        let mut out = Vec::with_capacity(jpeg.len() + payload.len() + 4);
+        out.extend_from_slice(&jpeg[..2]);
+        out.extend_from_slice(&[0xFF, 0xE1]);
+        out.extend_from_slice(&seg_len.to_be_bytes());
+        out.extend_from_slice(&payload);
+        out.extend_from_slice(&jpeg[2..]);
+        out
+    }
+
+    #[test]
+    fn test_exif_orientation_8_and_6_apply_to_thumbnails_and_renders() {
+        for exif_val in [8u16, 6u16] {
+            let tag = format!("ws_test_exif_{}_{}", exif_val, uuid::Uuid::new_v4());
+            let tmp_src = std::env::temp_dir().join(format!("{}.jpg", tag));
+
+            // Raw portrait pixels (36x64) tagged EXIF 8 or 6 -> true upright landscape (64x36)
+            let raw = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+                36,
+                64,
+                image::Rgb([40, 140, 220]),
+            ));
+            let mut buf = std::io::Cursor::new(Vec::new());
+            raw.write_to(&mut buf, ImageFormat::Jpeg).unwrap();
+            let with_exif = inject_exif_orientation(&buf.into_inner(), exif_val);
+            fs::write(&tmp_src, &with_exif).unwrap();
+
+            assert_eq!(
+                read_oriented_dimensions(&tmp_src),
+                Some((64, 36)),
+                "EXIF {} must report upright landscape dims",
+                exif_val
+            );
+
+            let upright = open_oriented_image(&tmp_src).unwrap();
+            assert_eq!((upright.width(), upright.height()), (64, 36));
+
+            // Thumbnail must be landscape (upright), NOT sideways portrait
+            let thumb = ensure_webp_thumbnail_force(&tmp_src).expect("build exif thumb");
+            let (tw, th) = image::image_dimensions(&thumb).unwrap();
+            assert!(tw > th, "EXIF {} thumbnail must be landscape, got {}x{}", exif_val, tw, th);
+            assert!(!is_thumbnail_orientation_mismatched(&tmp_src, &thumb));
+
+            // Synthetic sideways thumbnail must be detected as mismatched
+            let sideways = std::env::temp_dir().join(format!("{}_bad_thumb.webp", tag));
+            image::DynamicImage::ImageRgb8(image::RgbImage::new(36, 64))
+                .save_with_format(&sideways, ImageFormat::WebP)
+                .unwrap();
+            assert!(is_thumbnail_orientation_mismatched(&tmp_src, &sideways));
+
+            // 0° + enhancement MUST stay upright landscape (64x36)
+            let crisp = EnhanceSettings::from_preset("crisp");
+            let enh_0 = render_enhanced_monitor_image(&tmp_src, "EXIF_TEST", 0, &crisp, None).unwrap();
+            assert_eq!(image::image_dimensions(&enh_0).unwrap(), (64, 36));
+
+            // 90° MUST rotate relative to upright landscape -> portrait (36x64)
+            let rot_90 = render_enhanced_monitor_image(
+                &tmp_src,
+                "EXIF_TEST",
+                90,
+                &EnhanceSettings::default(),
+                None,
+            )
+            .unwrap();
+            assert_eq!(image::image_dimensions(&rot_90).unwrap(), (36, 64));
+
+            let _ = fs::remove_file(&tmp_src);
+            let _ = fs::remove_file(&thumb);
+            let _ = fs::remove_file(&sideways);
+            let _ = fs::remove_file(&enh_0);
+            let _ = fs::remove_file(&rot_90);
+        }
     }
 }

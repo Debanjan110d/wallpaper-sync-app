@@ -496,15 +496,20 @@ export function initSettingsModal() {
             try {
                 const res = await window.api.repairLibraryOrientations();
                 if (res && res.success) {
+                    const rebuilt = Number(res.rebuiltThumbs ?? 0);
+                    const cleared = Number(res.clearedRenders ?? 0);
+                    const redl = Number(res.redownloaded ?? res.requeuedCount ?? 0);
+                    const parts = [];
+                    if (rebuilt > 0) parts.push(`rebuilt ${rebuilt} upright thumbnail(s)`);
+                    if (cleared > 0) parts.push(`cleared ${cleared} cached render(s)`);
+                    if (redl > 0) parts.push(`re-queued ${redl} mismatched original(s)`);
                     showToast(
-                        res.repaired > 0
-                            ? `Repaired ${res.repaired} sideways wallpaper(s) (${res.skipped} already valid).`
-                            : "All offline wallpapers are already correctly oriented.",
+                        parts.length > 0
+                            ? `Orientation repair complete: ${parts.join(", ")}.`
+                            : `Checked ${res.checked ?? 0} wallpaper(s) — all thumbnails and renders are already upright.`,
                         "success"
                     );
-                    if (res.repaired > 0) {
-                        await store.loadWallpapers();
-                    }
+                    await store.loadWallpapers();
                 } else {
                     showToast("Orientation repair failed", "error");
                 }

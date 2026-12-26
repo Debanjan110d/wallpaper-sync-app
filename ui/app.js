@@ -64,11 +64,15 @@ document.addEventListener("DOMContentLoaded", async () => {
         initOnboardingAndQueueUI();
 
         // Launch Starter Pack picker automatically on first launch OR when library is nearly empty
+        const totalCatalogNow = (store.state.currentImages || []).length;
         const offlineNow = (store.state.currentImages || []).filter(i => i.downloadState === "available_offline" || !!i.path).length;
         const cloudOnlyNow = (store.state.currentImages || []).filter(i => i.downloadState === "cloud_only" || i.downloadState === "download_failed").length;
         const dismissedThisSession = sessionStorage.getItem("ws_starter_dismissed") === "1";
-        const needsStarterPrompt = (store.state.settings && !store.state.settings.onboardingCompleted)
-            || (!dismissedThisSession && offlineNow <= 25 && cloudOnlyNow >= 100 && !store.state.settings?.starterPackCompleted);
+        const allAlreadyOffline = totalCatalogNow > 0 && cloudOnlyNow === 0 && offlineNow >= totalCatalogNow;
+        const needsStarterPrompt = !allAlreadyOffline && (
+            (store.state.settings && !store.state.settings.onboardingCompleted)
+            || (!dismissedThisSession && offlineNow <= 25 && cloudOnlyNow >= 100 && !store.state.settings?.starterPackCompleted)
+        );
 
         if (needsStarterPrompt) {
             const hasMeta = Object.keys(store.state.localMetadata?.wallpaper_metadata || {}).length > 0;
