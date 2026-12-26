@@ -78,6 +78,8 @@
         updatePreferredCategories: (preferredCategories = []) =>
             invoke("update_preferred_categories", { preferredCategories }),
         enqueueStarterPack: () => invoke("enqueue_starter_pack"),
+        enqueueStarterPackCollections: (collectionIds = [], maxTotal = 35) =>
+            invoke("enqueue_starter_pack_collections", { collectionIds, maxTotal }),
         enqueueWallpapers: (hashes = []) => invoke("enqueue_wallpapers", { hashes }),
         enqueueCollection: (collectionId) =>
             invoke("enqueue_collection", { collectionId: Number(collectionId) }),

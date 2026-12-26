@@ -183,6 +183,7 @@ pub fn run() {
             commands::complete_onboarding,
             commands::update_preferred_categories,
             commands::enqueue_starter_pack,
+            commands::enqueue_starter_pack_collections,
             commands::enqueue_wallpapers,
             commands::enqueue_collection,
             commands::enqueue_category,

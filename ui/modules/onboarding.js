@@ -17,10 +17,101 @@ const CURATED_CATEGORIES = [
     { name: "Nature", keywords: ["nature", "forest", "mountain", "ocean", "sunset", "rain", "bloom"], gradient: "linear-gradient(135deg, #0f766e, #064e3b)" },
 ];
 
+// Real DB-backed Ready-Made Starter Packs (20–40 wallpapers each, mapped to live Supabase collection IDs)
+const READY_STARTER_PACKS = [
+    { id: "minimal_calm", name: "Minimal & Calm", subtitle: "Clean aesthetic scenes", collectionIds: [426], maxTotal: 39, gradient: "linear-gradient(135deg, #334155, #0f172a)" },
+    { id: "anime_essentials", name: "Anime Essentials", subtitle: "Demon Slayer, Naruto & Art", collectionIds: [421, 379, 461], maxTotal: 35, gradient: "linear-gradient(135deg, #be123c, #4f46e5)" },
+    { id: "superheroes_mix", name: "Superheroes Mix", subtitle: "Marvel, Spider-Man & Loki", collectionIds: [457, 431, 437, 460], maxTotal: 35, gradient: "linear-gradient(135deg, #b91c1c, #1d4ed8)" },
+    { id: "sports_legends", name: "Sports Legends", subtitle: "Cricket, Kohli & Messi", collectionIds: [440, 420], maxTotal: 40, gradient: "linear-gradient(135deg, #0369a1, #0f172a)" },
+    { id: "f1_racing", name: "F1 & Racing", subtitle: "F1, Verstappen & Hamilton", collectionIds: [423, 441, 438], maxTotal: 35, gradient: "linear-gradient(135deg, #dc2626, #18181b)" },
+    { id: "space_reimagined", name: "Space & Stylized", subtitle: "Interstellar & Reimagined", collectionIds: [447, 422], maxTotal: 27, gradient: "linear-gradient(135deg, #312e81, #020617)" },
+    { id: "devotional_pack", name: "Devotional", subtitle: "Krishna & Shiva art", collectionIds: [443, 448], maxTotal: 25, gradient: "linear-gradient(135deg, #c2410c, #451a03)" },
+    { id: "all_rounder", name: "Best All-Rounder", subtitle: "Balanced top picks", collectionIds: [], maxTotal: 30, gradient: "linear-gradient(135deg, #0f766e, #1d4ed8)" },
+];
+
 let selectedCategories = new Set();
-let selectedPackSize = 60;
+let selectedPackSize = 30;
 let completionHideTimer = null;
 let hadActiveQueueSession = false;
+
+function inspectPackInDb(pack) {
+    const images = store.state.currentImages || [];
+    const metaMap = store.state.localMetadata?.wallpaper_metadata || {};
+    let count = 0;
+    let previewUrl = "";
+
+    if (!pack.collectionIds || pack.collectionIds.length === 0) {
+        count = pack.maxTotal;
+        const sample = images.find((i) => i.qualityScore >= 60) || images[0];
+        if (sample) previewUrl = resolveWallpaperSrc(sample, false);
+        return { count, previewUrl };
+    }
+
+    for (const img of images) {
+        const hash = img.hash || img.filename?.split(".")[0];
+        const meta = metaMap[hash] || {};
+        const colIds = meta.collection_ids || (meta.collection_id ? [meta.collection_id] : []);
+        if (pack.collectionIds.some((cid) => colIds.includes(Number(cid)))) {
+            count++;
+            if (!previewUrl) previewUrl = resolveWallpaperSrc(img, false);
+        }
+    }
+    return { count: Math.min(count, pack.maxTotal) || pack.maxTotal, previewUrl };
+}
+
+export function renderStarterPacksGrid() {
+    const grid = document.getElementById("starterCollectionsGrid");
+    if (!grid) return;
+    grid.innerHTML = "";
+
+    READY_STARTER_PACKS.forEach((pack) => {
+        const { count, previewUrl } = inspectPackInDb(pack);
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "starter-pack-card";
+        card.style.background = previewUrl ? "#111827" : pack.gradient;
+        card.innerHTML = `
+            ${previewUrl ? `<img src="${previewUrl}" alt="${pack.name}" class="onboarding-cat-img" loading="lazy" />` : ""}
+            <div class="onboarding-cat-overlay">
+                <span class="starter-pack-pill">${count} wallpapers</span>
+                <div>
+                    <div class="onboarding-cat-name">${pack.name}</div>
+                    <div class="onboarding-cat-count">${pack.subtitle}</div>
+                </div>
+            </div>
+        `;
+
+        card.addEventListener("click", async () => {
+            card.disabled = true;
+            const modal = document.getElementById("onboardingModal");
+            try {
+                let enqueued = 0;
+                if (pack.collectionIds.length > 0 && window.api.enqueueStarterPackCollections) {
+                    const res = await window.api.enqueueStarterPackCollections(pack.collectionIds, pack.maxTotal);
+                    enqueued = Number(res?.enqueuedCount || 0);
+                } else {
+                    const res = await window.api.completeOnboarding([], true, pack.maxTotal);
+                    enqueued = Number(res?.enqueuedCount || 0);
+                }
+                store.state.settings = await window.api.getSettings();
+                sessionStorage.setItem("ws_starter_dismissed", "1");
+                modal?.classList.add("hidden");
+                showToast(
+                    enqueued > 0
+                        ? `Downloading "${pack.name}" starter pack (${enqueued} wallpapers)!`
+                        : `"${pack.name}" wallpapers are already offline!`,
+                    "success"
+                );
+                await store.loadWallpapers();
+            } catch (err) {
+                showToast("Could not start starter pack: " + err.message, "error");
+            } finally {
+                card.disabled = false;
+            }
+        });
+        grid.appendChild(card);
+    });
+}
 
 function inspectCategoryInDb(cat) {
     const images = store.state.currentImages || [];
@@ -92,6 +183,8 @@ export function renderOnboardingGrid() {
     const loadingBar = document.getElementById("onboardingLoadingBar");
     if (!grid) return;
 
+    renderStarterPacksGrid();
+
     const hasMeta = Object.keys(store.state.localMetadata?.wallpaper_metadata || {}).length > 0;
     if (loadingBar) {
         loadingBar.classList.toggle("hidden", hasMeta);
@@ -156,13 +249,14 @@ export function openOnboardingModal(isReEdit = false) {
 
     if (confirmBtn) {
         confirmBtn.textContent = isReEdit
-            ? "Save Preferences & Sync Starter Picks"
-            : "Personalize & Download Starter Pack";
+            ? `Download Mix (${selectedPackSize})`
+            : `Download Starter Mix (${selectedPackSize})`;
     }
     if (skipBtn) {
-        skipBtn.textContent = isReEdit ? "Cancel" : "Skip (Use Universal Pack)";
+        skipBtn.textContent = isReEdit ? "Cancel" : "Browse Only (Download Later)";
     }
 
+    renderStarterPacksGrid();
     renderOnboardingGrid();
     modal.classList.remove("hidden");
 }
@@ -179,12 +273,16 @@ export function initOnboardingAndQueueUI() {
 
     if (closeBtn && !closeBtn.dataset.wired) {
         closeBtn.dataset.wired = "true";
-        closeBtn.addEventListener("click", () => modal?.classList.add("hidden"));
+        closeBtn.addEventListener("click", () => {
+            sessionStorage.setItem("ws_starter_dismissed", "1");
+            modal?.classList.add("hidden");
+        });
     }
     if (backdrop && !backdrop.dataset.wired) {
         backdrop.dataset.wired = "true";
         backdrop.addEventListener("click", () => {
             if (store.state.settings?.onboardingCompleted) {
+                sessionStorage.setItem("ws_starter_dismissed", "1");
                 modal?.classList.add("hidden");
             }
         });
@@ -216,7 +314,7 @@ export function initOnboardingAndQueueUI() {
         if (pill.dataset.wired) return;
         pill.dataset.wired = "true";
         pill.addEventListener("click", () => {
-            selectedPackSize = Number(pill.dataset.packSize) || 60;
+            selectedPackSize = Number(pill.dataset.packSize) || 30;
             renderOnboardingGrid();
         });
     });
@@ -250,29 +348,42 @@ export function initOnboardingAndQueueUI() {
     if (skipBtn && !skipBtn.dataset.wired) {
         skipBtn.dataset.wired = "true";
         skipBtn.addEventListener("click", async () => {
-            const wasDone = !!store.state.settings?.onboardingCompleted;
-            if (wasDone) {
-                modal?.classList.add("hidden");
-                return;
-            }
-            skipBtn.disabled = true;
-            try {
-                const res = await window.api.completeOnboarding([], true, null);
-                store.state.settings = await window.api.getSettings();
-                modal?.classList.add("hidden");
-                showToast(
-                    res?.enqueuedCount > 0
-                        ? `Downloading ${res.enqueuedCount} universal starter wallpapers.`
-                        : "Skipped personalization. You can browse all cloud thumbnails anytime.",
-                    "info"
-                );
-                await store.loadWallpapers();
-            } catch {
-                modal?.classList.add("hidden");
-            } finally {
-                skipBtn.disabled = false;
+            sessionStorage.setItem("ws_starter_dismissed", "1");
+            modal?.classList.add("hidden");
+            if (!store.state.settings?.onboardingCompleted && window.api.updatePreferredCategories) {
+                try {
+                    await window.api.updatePreferredCategories([]);
+                    showToast("Browse mode ready — click Pick Starter Pack or Download All anytime.", "info");
+                } catch {}
             }
         });
+    }
+
+    // Prominent Dashboard Offline Library Banner buttons
+    const bannerDlBtn = document.getElementById("bannerDownloadRemainingBtn");
+    const bannerStarterBtn = document.getElementById("bannerOpenStarterBtn");
+    if (bannerDlBtn && !bannerDlBtn.dataset.wired && window.api.enqueueRemainingWallpapers) {
+        bannerDlBtn.dataset.wired = "true";
+        bannerDlBtn.addEventListener("click", async () => {
+            bannerDlBtn.disabled = true;
+            try {
+                const res = await window.api.enqueueRemainingWallpapers(false);
+                showToast(
+                    res?.enqueuedCount > 0
+                        ? `Downloading ${res.enqueuedCount} remaining wallpaper(s) for offline use!`
+                        : "All cloud wallpapers are already offline!",
+                    "success"
+                );
+            } catch (err) {
+                showToast("Could not start download: " + err.message, "error");
+            } finally {
+                setTimeout(() => { bannerDlBtn.disabled = false; }, 800);
+            }
+        });
+    }
+    if (bannerStarterBtn && !bannerStarterBtn.dataset.wired) {
+        bannerStarterBtn.dataset.wired = "true";
+        bannerStarterBtn.addEventListener("click", () => openOnboardingModal(true));
     }
 
     // Wire centralized download queue controls

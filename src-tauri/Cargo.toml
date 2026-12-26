@@ -1,6 +1,6 @@
 [package]
 name = "wallpaper-sync-app"
-version = "6.1.0"
+version = "6.1.1"
 description = "Ultra-lightweight Windows desktop wallpaper manager built with Tauri v2 and Rust."
 authors = ["Debanjan Dutta"]
 edition = "2021"

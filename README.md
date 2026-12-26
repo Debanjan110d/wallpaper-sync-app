@@ -1,4 +1,4 @@
-# Wallpaper Sync (v6.1.0)
+# Wallpaper Sync (v6.1.1)
 
 <p align="center">
   <img src="ui/icon.png" alt="Wallpaper Sync Logo" width="140" height="140" />

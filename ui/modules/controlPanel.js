@@ -279,6 +279,8 @@ export function initLiveEngineCard() {
 export function initCloudSyncCard() {
     const rightAutoSyncToggle = document.getElementById("rightAutoSyncToggle");
     const rightSyncNowBtn = document.getElementById("rightSyncNowBtn");
+    const rightDownloadBtn = document.getElementById("rightDownloadAllRemainingBtn");
+    const rightStarterBtn = document.getElementById("rightStarterPackBtn");
     const rightOpenSettingsBtn = document.getElementById("rightOpenSettingsBtn");
 
     if (rightAutoSyncToggle) {
@@ -295,10 +297,44 @@ export function initCloudSyncCard() {
         rightSyncNowBtn.addEventListener("click", async () => {
             rightSyncNowBtn.disabled = true;
             try {
-                await store.triggerBackgroundSync(true);
+                if (window.api.syncMetadataNow) {
+                    await window.api.syncMetadataNow();
+                    await store.refreshMetadata();
+                    await store.loadWallpapers();
+                    showToast("Cloud catalog refreshed (collections, tags & thumbnails updated).", "success");
+                } else {
+                    await store.triggerBackgroundSync(true);
+                }
+            } catch (err) {
+                showToast("Catalog refresh failed: " + err.message, "error");
             } finally {
-                setTimeout(() => { rightSyncNowBtn.disabled = false; }, 800);
+                setTimeout(() => { rightSyncNowBtn.disabled = false; }, 600);
             }
+        });
+    }
+
+    if (rightDownloadBtn && window.api.enqueueRemainingWallpapers) {
+        rightDownloadBtn.addEventListener("click", async () => {
+            rightDownloadBtn.disabled = true;
+            try {
+                const res = await window.api.enqueueRemainingWallpapers(false);
+                showToast(
+                    res?.enqueuedCount > 0
+                        ? `Downloading ${res.enqueuedCount} remaining wallpaper(s) for offline use!`
+                        : "All cloud wallpapers are already offline!",
+                    "success"
+                );
+            } catch (err) {
+                showToast("Could not start download: " + err.message, "error");
+            } finally {
+                setTimeout(() => { rightDownloadBtn.disabled = false; }, 800);
+            }
+        });
+    }
+
+    if (rightStarterBtn) {
+        rightStarterBtn.addEventListener("click", () => {
+            import("./onboarding.js").then((m) => m.openOnboardingModal(true));
         });
     }
 

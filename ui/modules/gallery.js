@@ -102,16 +102,91 @@ export function resetFiltersUI() {
 }
 
 export function updateDownloadRemainingButton() {
-    const btn = document.getElementById("downloadAllRemainingBtn");
-    if (!btn) return;
-    const remaining = (store.state.currentImages || []).filter(
+    const images = store.state.currentImages || [];
+    const total = images.length;
+    const offline = images.filter(
+        (i) => i.downloadState === "available_offline" || !!i.path
+    ).length;
+    const remaining = images.filter(
         (i) => i.downloadState === "cloud_only" || i.downloadState === "download_failed"
     ).length;
-    if (remaining > 0) {
-        btn.style.display = "";
-        btn.textContent = `Download Remaining (${remaining})`;
-    } else {
-        btn.style.display = "none";
+    const pct = total > 0 ? Math.round((offline / total) * 100) : 100;
+
+    // 1. Catalog Filter Bar button
+    const btn = document.getElementById("downloadAllRemainingBtn");
+    if (btn) {
+        if (remaining > 0) {
+            btn.style.display = "";
+            btn.textContent = `Download All Remaining (${remaining})`;
+            btn.classList.add("olb-btn-highlight");
+        } else {
+            btn.style.display = "none";
+        }
+    }
+
+    // 2. Prominent Dashboard Offline Library Banner
+    const banner = document.getElementById("offlineLibraryBanner");
+    const olbTitle = document.getElementById("olbTitleText");
+    const olbSub = document.getElementById("olbSubText");
+    const olbPct = document.getElementById("olbPercentBadge");
+    const olbFill = document.getElementById("olbProgressFill");
+    const olbDlBtn = document.getElementById("bannerDownloadRemainingBtn");
+    const olbStarterBtn = document.getElementById("bannerOpenStarterBtn");
+    if (banner) {
+        const shouldShow = total > 0 && remaining > 0;
+        banner.classList.toggle("hidden", !shouldShow);
+        if (shouldShow) {
+            if (olbTitle) {
+                olbTitle.textContent = offline < 5
+                    ? `Start with a 20–40 wallpaper pack or download all (${total})`
+                    : `${offline} of ${total} wallpapers downloaded offline`;
+            }
+            if (olbSub) {
+                olbSub.textContent = `${remaining} cloud-only wallpaper(s) can be browsed instantly via thumbnails. Download a curated 20–40 pack or grab everything for offline use.`;
+            }
+            if (olbPct) olbPct.textContent = `${pct}% offline`;
+            if (olbFill) olbFill.style.width = `${pct}%`;
+            if (olbDlBtn) olbDlBtn.textContent = `Download All Remaining (${remaining})`;
+            if (olbStarterBtn) olbStarterBtn.style.display = "";
+        }
+    }
+
+    // 3. Right Control Panel status & CTA
+    const rightStatus = document.getElementById("rightSyncStatusText");
+    const rightDlBtn = document.getElementById("rightDownloadAllRemainingBtn");
+    if (rightStatus && total > 0) {
+        rightStatus.textContent = remaining > 0
+            ? `${offline} / ${total} offline`
+            : `All ${total} offline`;
+        rightStatus.style.color = remaining > 0 ? "#fbbf24" : "var(--success)";
+    }
+    if (rightDlBtn) {
+        if (remaining > 0) {
+            rightDlBtn.style.display = "";
+            const sp = rightDlBtn.querySelector("span");
+            if (sp) sp.textContent = `Download All Remaining (${remaining})`;
+            else rightDlBtn.textContent = `Download All Remaining (${remaining})`;
+        } else {
+            rightDlBtn.style.display = "none";
+        }
+    }
+
+    // 4. Settings Modal offline downloads card
+    const setOfflineLbl = document.getElementById("settingOfflineCountLabel");
+    const setDlBtn = document.getElementById("settingDownloadRemainingBtn");
+    if (setOfflineLbl && total > 0) {
+        setOfflineLbl.textContent = remaining > 0
+            ? `${offline} offline · ${remaining} in cloud`
+            : `All ${total} wallpapers offline`;
+    }
+    if (setDlBtn) {
+        setDlBtn.disabled = remaining === 0;
+        const sp = setDlBtn.querySelector("span");
+        const label = remaining > 0
+            ? `Download All Remaining (${remaining})`
+            : "All Wallpapers Downloaded";
+        if (sp) sp.textContent = label;
+        else setDlBtn.textContent = label;
     }
 }
 

@@ -29,13 +29,13 @@ fn default_version() -> String {
     "1.0.0".to_string()
 }
 fn default_universal_count() -> usize {
-    20
+    10
 }
 fn default_preference_count() -> usize {
-    40
+    20
 }
 fn default_max_total() -> usize {
-    75
+    30
 }
 
 impl Default for StarterPackManifest {
@@ -292,6 +292,69 @@ pub async fn enqueue_curated_starter_pack_with_limit(
     );
     GLOBAL_DOWNLOAD_MANAGER
         .enqueue_hashes(hashes, "starter_pack")
+        .await
+}
+
+/// Downloads a curated 20–40 wallpaper starter pack pulled deterministically from real DB collection IDs.
+pub async fn enqueue_starter_pack_collections(
+    collection_ids: &[i64],
+    max_total: usize,
+) -> Result<usize, String> {
+    let limit = max_total.clamp(10, 80);
+    let meta = load_local_metadata();
+    let settings = load_settings();
+    let ignored: HashSet<String> = settings.ignored_server_files.into_iter().collect();
+    let wp_dir = config::wallpapers_dir();
+
+    let mut matched: Vec<(&String, &WallpaperMetadataEntry)> = meta
+        .wallpaper_metadata
+        .iter()
+        .filter(|(h, entry)| {
+            let filename = entry
+                .storage_path
+                .as_deref()
+                .and_then(|p| Path::new(p).file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| format!("{}.jpg", h));
+            if ignored.contains(&filename) || ignored.contains(*h) {
+                return false;
+            }
+            let in_col = collection_ids.iter().any(|cid| {
+                entry.collection_ids.contains(cid) || entry.collection_id == Some(*cid)
+            });
+            in_col
+        })
+        .collect();
+
+    matched.sort_by(|(ha, a), (hb, b)| {
+        let qa = a.quality_score.unwrap_or(40);
+        let qb = b.quality_score.unwrap_or(40);
+        qb.cmp(&qa)
+            .then_with(|| b.created_at.cmp(&a.created_at))
+            .then_with(|| ha.cmp(hb))
+    });
+
+    // Prioritize wallpapers not already downloaded on disk so pack stays fresh and useful
+    let mut to_queue: Vec<String> = Vec::with_capacity(limit);
+    for (h, entry) in matched {
+        if to_queue.len() >= limit {
+            break;
+        }
+        let filename = entry
+            .storage_path
+            .as_deref()
+            .and_then(|p| Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| format!("{}.jpg", h));
+        let dest = wp_dir.join(&filename);
+        let already_ok = dest.exists() && fs::metadata(&dest).map(|m| m.len() >= 512).unwrap_or(false);
+        if !already_ok {
+            to_queue.push(h.clone());
+        }
+    }
+
+    GLOBAL_DOWNLOAD_MANAGER
+        .enqueue_hashes(to_queue, "starter_pack_collection")
         .await
 }
 

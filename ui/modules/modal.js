@@ -394,14 +394,50 @@ export function initSettingsModal() {
         syncNowBtn.addEventListener("click", async () => {
             syncNowBtn.disabled = true;
             const originalText = syncNowBtn.textContent;
-            syncNowBtn.textContent = "Syncing...";
+            syncNowBtn.textContent = "Refreshing...";
             try {
-                await store.triggerBackgroundSync(true);
+                if (window.api.syncMetadataNow) {
+                    await window.api.syncMetadataNow();
+                    await store.refreshMetadata();
+                    await store.loadWallpapers();
+                    showToast("Cloud catalog refreshed (collections, tags & thumbnails updated).", "success");
+                } else {
+                    await store.triggerBackgroundSync(true);
+                }
                 await syncSettingsModalValues();
             } finally {
                 syncNowBtn.textContent = originalText;
                 syncNowBtn.disabled = false;
             }
+        });
+    }
+
+    const settingDownloadRemainingBtn = document.getElementById("settingDownloadRemainingBtn");
+    const settingOpenStarterPackBtn = document.getElementById("settingOpenStarterPackBtn");
+    if (settingDownloadRemainingBtn && window.api.enqueueRemainingWallpapers) {
+        settingDownloadRemainingBtn.addEventListener("click", async () => {
+            settingDownloadRemainingBtn.disabled = true;
+            try {
+                const res = await window.api.enqueueRemainingWallpapers(false);
+                showToast(
+                    res?.enqueuedCount > 0
+                        ? `Queued ${res.enqueuedCount} remaining wallpaper(s) for offline download!`
+                        : "All available wallpapers are already offline!",
+                    "success"
+                );
+                closeSettingsModal();
+            } catch (err) {
+                showToast("Could not queue remaining wallpapers: " + err.message, "error");
+            } finally {
+                settingDownloadRemainingBtn.disabled = false;
+            }
+        });
+    }
+    if (settingOpenStarterPackBtn) {
+        settingOpenStarterPackBtn.addEventListener("click", async () => {
+            closeSettingsModal();
+            const onboarding = await import("./onboarding.js");
+            onboarding.openOnboardingModal(true);
         });
     }
 
@@ -435,7 +471,7 @@ export function initSettingsModal() {
             } catch (err) {
                 showToast("Error: " + err.message, "error");
             } finally {
-                forceResyncBtn.textContent = "⚡ Force Cloud Re-Sync";
+                forceResyncBtn.textContent = "Retry Skipped & Missing Files";
                 forceResyncBtn.disabled = false;
             }
         });

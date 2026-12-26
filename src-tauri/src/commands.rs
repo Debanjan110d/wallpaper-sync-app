@@ -282,6 +282,29 @@ pub async fn enqueue_starter_pack() -> Result<usize, String> {
 }
 
 #[tauri::command]
+pub async fn enqueue_starter_pack_collections(
+    app: AppHandle,
+    collection_ids: Vec<i64>,
+    max_total: Option<usize>,
+) -> Result<Value, String> {
+    let limit = max_total.unwrap_or(35).clamp(15, 60);
+    let enqueued = starter_pack::enqueue_starter_pack_collections(&collection_ids, limit).await?;
+    let mut settings = load_settings();
+    settings.onboarding_completed = true;
+    settings.starter_pack_completed = true;
+    let _ = save_settings(&settings);
+    let _ = app.emit(
+        "sync-complete",
+        serde_json::json!({ "downloadCount": enqueued, "serverDeletedCount": 0 }),
+    );
+    Ok(serde_json::json!({
+        "success": true,
+        "enqueuedCount": enqueued,
+        "limit": limit
+    }))
+}
+
+#[tauri::command]
 pub async fn enqueue_wallpapers(hashes: Vec<String>) -> Result<usize, String> {
     GLOBAL_DOWNLOAD_MANAGER
         .enqueue_hashes(hashes, "manual_selection")

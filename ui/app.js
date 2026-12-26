@@ -63,8 +63,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Initialize onboarding & centralized download queue bar
         initOnboardingAndQueueUI();
 
-        // Launch Spotify-style personalization modal on first launch instead of auto-downloading full library
-        if (store.state.settings && !store.state.settings.onboardingCompleted) {
+        // Launch Starter Pack picker automatically on first launch OR when library is nearly empty
+        const offlineNow = (store.state.currentImages || []).filter(i => i.downloadState === "available_offline" || !!i.path).length;
+        const cloudOnlyNow = (store.state.currentImages || []).filter(i => i.downloadState === "cloud_only" || i.downloadState === "download_failed").length;
+        const dismissedThisSession = sessionStorage.getItem("ws_starter_dismissed") === "1";
+        const needsStarterPrompt = (store.state.settings && !store.state.settings.onboardingCompleted)
+            || (!dismissedThisSession && offlineNow <= 25 && cloudOnlyNow >= 100 && !store.state.settings?.starterPackCompleted);
+
+        if (needsStarterPrompt) {
             const hasMeta = Object.keys(store.state.localMetadata?.wallpaper_metadata || {}).length > 0;
             openOnboardingModal(false);
             if (!hasMeta && window.api.syncMetadataNow) {
@@ -135,10 +141,20 @@ document.addEventListener("DOMContentLoaded", async () => {
             renderUpdateUI(state);
         }
 
-        // Render app version in credit footer
+        // Dynamically sync ALL app version labels across sidebar, title, notifications, settings & footer
         if (window.api.getAppVersion) {
             try {
                 const version = await window.api.getAppVersion();
+                document.title = `Wallpaper Sync v${version} - Desktop Wallpaper Manager`;
+                document.querySelectorAll(".version-badge").forEach((el) => {
+                    el.textContent = `v${version}`;
+                });
+                const notifVer = document.getElementById("notifFooterVersion");
+                if (notifVer) notifVer.textContent = `Wallpaper Sync v${version}`;
+                const settingUpdTitle = document.getElementById("settingUpdateTitle");
+                if (settingUpdTitle && !settingUpdTitle.dataset.hasUpdate) {
+                    settingUpdTitle.textContent = `Wallpaper Sync v${version}`;
+                }
                 const sidebarCredit = document.getElementById("sidebarCredit");
                 if (sidebarCredit) {
                     sidebarCredit.innerHTML = `v${version} · Made by <a href="https://github.com/Debanjan110d" target="_blank" class="credit-link">Debanjan Dutta</a>`;

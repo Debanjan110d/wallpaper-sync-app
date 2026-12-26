@@ -97,9 +97,25 @@ test("critical v6/enhancement/download DOM IDs exist in ui/index.html", () => {
     "drawerMonitorSelect",
     "drawerFitSelect",
     "drawerRotationGroup",
+    "offlineLibraryBanner",
+    "bannerDownloadRemainingBtn",
+    "bannerOpenStarterBtn",
+    "starterCollectionsGrid",
+    "rightDownloadAllRemainingBtn",
+    "rightStarterPackBtn",
+    "settingDownloadRemainingBtn",
+    "settingOpenStarterPackBtn",
+    "settingOfflineCountLabel",
+    "notifFooterVersion",
+    "sidebarVersionBadge",
   ];
   const missing = requiredIds.filter((id) => !html.includes(`id="${id}"`));
   assert.deepEqual(missing, [], `Missing DOM IDs in ui/index.html: ${missing.join(", ")}`);
+
+  // Guard against stray closing </div> tags breaking modal/layout hierarchy
+  const opens = (html.match(/<div\b/g) || []).length;
+  const closes = (html.match(/<\/div>/g) || []).length;
+  assert.equal(opens, closes, `Unbalanced <div> tags in ui/index.html: opens=${opens}, closes=${closes}`);
 });
 
 test("web collectionHelpers.ts pure logic works accurately", async () => {

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Wallpaper Sync v6.0.1 - Desktop Wallpaper Manager</title>
+    <title>Wallpaper Sync v6.1.1 - Desktop Wallpaper Manager</title>
     <link rel="stylesheet" href="style.css">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
@@ -39,7 +39,7 @@
                             <span class="brand-name">Wallpaper Sync</span>
                         </div>
                         <div class="brand-meta-row">
-                            <span class="version-badge">v6.0.1</span>
+                            <span class="version-badge" id="sidebarVersionBadge">v6.1.1</span>
                             <span class="brand-subtitle">Manager</span>
                         </div>
                     </div>
@@ -289,7 +289,7 @@
                             </div>
 
                             <div class="notif-footer">
-                                <span>Wallpaper Sync v6.0.1</span>
+                                <span id="notifFooterVersion">Wallpaper Sync v6.1.1</span>
                                 <button class="notif-footer-link" id="notifOpenSettingsBtn" type="button">Studio Controls</button>
                             </div>
                         </div>
@@ -354,6 +354,24 @@
                         </div>
                     </div>
                     <div id="dqFailedDetails" class="dq-failed-details hidden" aria-live="polite"></div>
+                </div>
+
+                <!-- Prominent Offline Library Status Banner (auto-hides when all wallpapers are offline) -->
+                <div id="offlineLibraryBanner" class="offline-library-banner hidden" role="region" aria-label="Offline wallpaper library status">
+                    <div class="olb-left">
+                        <div class="olb-title-row">
+                            <span id="olbTitleText" class="olb-title">Downloading starter library or browse cloud</span>
+                            <span id="olbPercentBadge" class="olb-percent-badge">0%</span>
+                        </div>
+                        <p id="olbSubText" class="olb-sub">Pick a starter pack (20–40 wallpapers) or download all remaining cloud wallpapers for full offline use.</p>
+                        <div class="dq-progress-track" aria-hidden="true">
+                            <div id="olbProgressFill" class="dq-progress-fill" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                    <div class="olb-actions">
+                        <button id="bannerOpenStarterBtn" class="primary-btn btn-secondary olb-btn" type="button">Pick Starter Pack (20–40)</button>
+                        <button id="bannerDownloadRemainingBtn" class="primary-btn olb-btn olb-btn-highlight" type="button">Download All Remaining</button>
+                    </div>
                 </div>
 
                 <!-- 1. Featured Hero Carousel Banner -->
@@ -735,8 +753,8 @@
                             </svg>
                         </div>
                         <div>
-                            <h4 class="panel-title">Cloud Auto-Sync</h4>
-                            <p class="panel-subtitle">Auto-download newly published 4K wallpapers</p>
+                            <h4 class="panel-title">Cloud Catalog &amp; Downloads</h4>
+                            <p class="panel-subtitle">Catalog refresh ≠ full download</p>
                         </div>
                     </div>
                     <label class="toggle-switch">
@@ -745,14 +763,20 @@
                     </label>
                 </div>
 
-                <div class="panel-settings-body" style="margin-top: 10px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-muted); margin-bottom: 8px;">
-                        <span>Sync Status:</span>
-                        <span id="rightSyncStatusText" style="color: var(--success); font-weight: 600;">Up to date</span>
+                <div class="panel-settings-body" style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-muted);">
+                        <span>Offline Library:</span>
+                        <span id="rightSyncStatusText" style="color: var(--success); font-weight: 600;">Checking...</span>
                     </div>
+                    <button class="primary-btn olb-btn-highlight" id="rightDownloadAllRemainingBtn" type="button" style="width: 100%; padding: 8px 10px; font-size: 11.5px; display: none;">
+                        <span>Download All Remaining</span>
+                    </button>
+                    <button class="primary-btn btn-secondary" id="rightStarterPackBtn" type="button" style="width: 100%; padding: 7px 10px; font-size: 11.5px; border-radius: 8px;">
+                        <span>Choose Starter Pack (20–40)</span>
+                    </button>
                     <div style="display: flex; gap: 8px;">
-                        <button class="panel-btn-next" id="rightSyncNowBtn" type="button" style="flex: 1; padding: 7px 10px; font-size: 11.5px;">
-                            <span>Sync Library &amp; Wallpapers</span>
+                        <button class="panel-btn-next" id="rightSyncNowBtn" type="button" style="flex: 1; padding: 7px 10px; font-size: 11.5px;" title="Refreshes collections, tags, and new cloud thumbnails only — does not download unchosen 4K files">
+                            <span>Refresh Cloud Catalog</span>
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <polyline points="23 4 23 10 17 10"></polyline>
                                 <polyline points="1 20 1 14 7 14"></polyline>
@@ -763,6 +787,9 @@
                             ⚙️
                         </button>
                     </div>
+                    <p style="margin: 0; font-size: 10.5px; color: var(--text-dim); line-height: 1.35;">
+                        <strong>Refresh Cloud Catalog</strong> only checks new uploads, tags &amp; thumbnails. Use <strong>Download All Remaining</strong> for full offline files.
+                    </p>
                 </div>
             </div>
         </aside>
@@ -1167,11 +1194,30 @@
                             </div>
                         </div>
 
-                        <div style="border-top: 1px solid var(--border-subtle); padding-top: 12px; display: flex; justify-content: space-between; align-items: center;">
-                            <span id="settingLastSyncLabel" style="font-size: 11.5px; color: var(--text-muted);">Last sync: Just now</span>
-                            <button id="settingSyncNowActionBtn" class="primary-btn" type="button" style="padding: 7px 14px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;">
-                                <span>Sync All Wallpapers Now</span>
-                            </button>
+                        <div style="border-top: 1px solid var(--border-subtle); padding-top: 12px; display: flex; flex-direction: column; gap: 10px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                <div>
+                                    <span id="settingLastSyncLabel" style="display:block; font-size: 11.5px; color: var(--text-muted);">Last catalog refresh: Just now</span>
+                                    <span style="font-size: 10.5px; color: var(--text-dim);">Catalog refresh updates collections, tags &amp; cloud previews only (no big downloads).</span>
+                                </div>
+                                <button id="settingSyncNowActionBtn" class="primary-btn btn-secondary" type="button" style="padding: 7px 14px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;">
+                                    <span>Refresh Cloud Catalog</span>
+                                </button>
+                            </div>
+                            <div class="settings-offline-box">
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                                    <span style="font-size: 12.5px; font-weight: 700; color: var(--text-main);">Offline Wallpaper Downloads</span>
+                                    <span id="settingOfflineCountLabel" style="font-size: 11.5px; color: var(--text-muted);">Checking...</span>
+                                </div>
+                                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                    <button id="settingDownloadRemainingBtn" class="primary-btn olb-btn-highlight" type="button" style="flex: 1; min-width: 190px; padding: 9px 14px; font-size: 12.5px;">
+                                        <span>Download All Remaining</span>
+                                    </button>
+                                    <button id="settingOpenStarterPackBtn" class="primary-btn btn-secondary" type="button" style="padding: 9px 14px; font-size: 12px;">
+                                        <span>Starter Packs (20–40)</span>
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1226,11 +1272,11 @@
                                 <span>📂 Open Folder in Explorer</span>
                             </button>
                             <button id="settingForceResyncBtn" class="primary-btn btn-secondary" type="button" style="flex: 1; padding: 8px 12px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
-                                <span>⚡ Force Cloud Re-Sync</span>
+                                <span>Retry Skipped &amp; Missing Files</span>
                             </button>
                         </div>
                         <button id="settingEditInterestsBtn" class="primary-btn btn-secondary" type="button" style="width: 100%; margin-top: 6px; padding: 8px 12px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
-                            <span>Personalize Starter Pack &amp; Style Interests</span>
+                            <span>Choose Starter Pack (20–40 Wallpapers)</span>
                         </button>
                         <button id="settingRepairOrientationsBtn" class="primary-btn btn-secondary" type="button" style="width: 100%; margin-top: 6px; padding: 8px 12px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
                             <span>Repair Sideways Local Library Wallpapers</span>
@@ -1279,7 +1325,7 @@
                     </h4>
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
                         <div>
-                            <div id="settingUpdateTitle" style="font-size: 13px; font-weight: 600; color: var(--text-main);">Wallpaper Sync v6.0.1</div>
+                            <div id="settingUpdateTitle" style="font-size: 13px; font-weight: 600; color: var(--text-main);">Wallpaper Sync v6.1.1</div>
                             <div id="settingUpdateStatusLabel" style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">Checking release status...</div>
                         </div>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -1371,9 +1417,6 @@
             <pre id="diagnosticsLogPre" style="background: rgba(0,0,0,0.5); padding: 12px; border-radius: 8px; font-family: monospace; font-size: 11px; max-height: 50vh; overflow-y: auto; color: #a5b4fc; white-space: pre-wrap; word-break: break-all; margin: 0;"></pre>
         </div>
     </div>
-            </div>
-        </div>
-    </div>
 
     <!-- Personalized First-Launch Onboarding Modal -->
     <div id="onboardingModal" class="lightbox hidden" role="dialog" aria-modal="true" aria-labelledby="onboardingModalTitle">
@@ -1382,13 +1425,17 @@
             <div class="onboarding-header">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
                     <div>
-                        <span class="onboarding-eyebrow">PERSONALIZE YOUR LIBRARY</span>
-                        <h2 id="onboardingModalTitle" class="onboarding-title">Pick the wallpaper styles you want offline</h2>
+                        <span class="onboarding-eyebrow">CHOOSE YOUR STARTER PACK · 20–40 WALLPAPERS</span>
+                        <h2 id="onboardingModalTitle" class="onboarding-title">Start fast with your kind of wallpapers</h2>
                     </div>
                     <button id="onboardingCloseBtn" class="close-drawer-btn" type="button" aria-label="Close personalization">✕</button>
                 </div>
-                <p class="onboarding-subtitle">Pick your favorite styles and starter size. Everything else in the 750+ catalog remains browsable on demand via thumbnails.</p>
+                <p class="onboarding-subtitle">Pick a ready-made starter collection (<strong>20–40 images</strong>) or build your own mix below. Every other wallpaper in the 750+ cloud library stays browsable anytime — no forced full download.</p>
             </div>
+            <div id="onboardingLoadingBar" class="onboarding-loading-bar hidden">Syncing live wallpaper previews &amp; real collection counts...</div>
+            <div class="onboarding-section-label">Ready-Made Starter Collections (one click · 20–40 wallpapers)</div>
+            <div id="starterCollectionsGrid" class="starter-packs-grid" role="group" aria-label="Curated starter collection packs"></div>
+            <div class="onboarding-section-label" style="margin-top: 14px;">Or Build Your Own Mix</div>
             <div class="onboarding-toolbar">
                 <div class="onboarding-tool-actions">
                     <button id="onboardingPresetMixBtn" class="onboarding-tool-btn" type="button">Popular Mix</button>
@@ -1397,18 +1444,18 @@
                 </div>
                 <div class="onboarding-size-group" role="group" aria-label="Starter pack download size">
                     <span class="onboarding-size-label">Pack size:</span>
-                    <button class="onboarding-size-pill" type="button" data-pack-size="30">Compact · 30</button>
-                    <button class="onboarding-size-pill active" type="button" data-pack-size="60">Balanced · 60</button>
-                    <button class="onboarding-size-pill" type="button" data-pack-size="90">Large · 90</button>
+                    <button class="onboarding-size-pill" type="button" data-pack-size="20">Light · 20</button>
+                    <button class="onboarding-size-pill active" type="button" data-pack-size="30">Balanced · 30</button>
+                    <button class="onboarding-size-pill" type="button" data-pack-size="40">Full · 40</button>
+                    <button class="onboarding-size-pill" type="button" data-pack-size="60">Big · 60</button>
                 </div>
             </div>
-            <div id="onboardingLoadingBar" class="onboarding-loading-bar hidden">Syncing live wallpaper previews &amp; category counts...</div>
             <div id="onboardingCategoryGrid" class="onboarding-category-grid" role="group" aria-label="Wallpaper style categories"></div>
             <div class="onboarding-footer">
-                <span id="onboardingSelectedCount" class="onboarding-selected-count">Select styles you love (optional)</span>
+                <span id="onboardingSelectedCount" class="onboarding-selected-count">Pick a ready-made pack above or select styles below</span>
                 <div class="onboarding-actions">
-                    <button id="onboardingSkipBtn" class="primary-btn btn-secondary" type="button">Skip (Use Universal Starter Pack)</button>
-                    <button id="onboardingConfirmBtn" class="primary-btn" type="button">Personalize &amp; Download Starter Pack</button>
+                    <button id="onboardingSkipBtn" class="primary-btn btn-secondary" type="button">Browse Only (Download Later)</button>
+                    <button id="onboardingConfirmBtn" class="primary-btn" type="button">Download Starter Mix (30)</button>
                 </div>
             </div>
         </div>
